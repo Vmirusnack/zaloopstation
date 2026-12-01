@@ -1587,7 +1587,7 @@ function drawRoll(){
     c.fillStyle=drums?(rowLabel(t,p)?TH.rowDr:TH.roll):isBlack(p)?TH.rowB:TH.rowW;c.fillRect(gx,y,gw,R.ph);
     c.fillStyle=p%12===0?TH.octLine:TH.rowLine;c.fillRect(gx,y+R.ph-1,gw,1)}
   /* vertical grid */
-  const b0=Math.floor(R.x0*4)/4,b1=R.x0+gw/R.px,step=R.px*.25>=11?.25:1;
+  const step=R.px*.25>=11?.25:1,b0=Math.floor(R.x0/step)*step,b1=R.x0+gw/R.px;
   for(let b=b0;b<=b1;b+=step){const x=sx(beat2x(b)),ab=r.start+b,isBar=Math.abs(ab/4-Math.round(ab/4))<1e-6,isBeat=Math.abs(ab-Math.round(ab))<1e-6;
     c.fillStyle=isBar?TH.gBar:isBeat?TH.gBeat:TH.gSub;c.fillRect(x,gy,1,gh)}
   /* outside region */
