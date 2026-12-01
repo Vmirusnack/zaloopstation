@@ -8,8 +8,9 @@ struct Def { const char* id; const char* name; const char* group; };
 inline const juce::StringArray& tableNames() { static const juce::StringArray n { "Saw - Square", "Sine - Saw", "Zaag Formant", "Digital", "User 1", "User 2", "User 3", "User 4" }; return n; }
 inline const juce::StringArray& lfoShapes()  { static const juce::StringArray n { "Sine", "Triangle", "Saw", "Square", "Sample & hold" }; return n; }
 inline const juce::StringArray& lfoDivs()    { static const juce::StringArray n { "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/8", "1/16", "1/32" }; return n; }
-inline const juce::StringArray& modSources() { static const juce::StringArray n { "-", "LFO 1", "LFO 2", "LFO 3", "Filter env", "Amp env", "Velocity", "Key", "Mod wheel", "Random" }; return n; }
-inline const juce::StringArray& modDests()   { static const juce::StringArray n { "-", "A position", "B position", "A pitch", "B pitch", "Pitch (all)", "Cutoff", "Resonance", "A level", "B level", "Sub level" }; return n; }
+inline const juce::StringArray& modSources() { static const juce::StringArray n { "-", "LFO 1", "LFO 2", "LFO 3", "Filter env", "Amp env", "Velocity", "Key", "Mod wheel", "Random", "Macro 1", "Macro 2", "Macro 3", "Macro 4", "Envelope 3" }; return n; }
+inline const juce::StringArray& modDests()   { static const juce::StringArray n { "-", "A position", "B position", "A pitch", "B pitch", "Pitch (all)", "Cutoff", "Resonance", "A level", "B level", "Sub level", "A warp", "B warp", "FM amount", "Cutoff 2" }; return n; }
+inline const juce::StringArray& warpModes()  { static const juce::StringArray n { "Off", "Sync", "Bend +", "Bend -", "Mirror", "Quantize" }; return n; }
 
 inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 {
@@ -33,10 +34,13 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         l.add (std::make_unique<API> (PID { p + "_uni", 1 }, n + " Unison", 1, 7, 1));
         l.add (std::make_unique<APF> (PID { p + "_det", 1 }, n + " Detune", NR (0.f, 1.f), 0.25f));
         l.add (std::make_unique<APF> (PID { p + "_spread", 1 }, n + " Spread", NR (0.f, 1.f), 0.6f));
+        l.add (std::make_unique<APC> (PID { p + "_warpm", 1 }, n + " Warp mode", warpModes(), 0));
+        l.add (std::make_unique<APF> (PID { p + "_warp", 1 }, n + " Warp", NR (0.f, 1.f), 0.f));
     };
     osc ("a", "A", 1.0f);
     osc ("b", "B", 0.0f);
 
+    l.add (std::make_unique<APF> (PID { "fm", 1 }, "FM B to A", NR (0.f, 1.f), 0.f));
     l.add (std::make_unique<APF> (PID { "sub", 1 }, "Sub", NR (0.f, 1.f), 0.f));
     l.add (std::make_unique<APF> (PID { "rnd", 1 }, "Random phase", NR (0.f, 1.f), 0.f));
 
@@ -46,6 +50,10 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     l.add (std::make_unique<APF> (PID { "fdrive", 1 }, "Filter drive", NR (1.f, 4.f), 1.f));
     l.add (std::make_unique<APF> (PID { "fenv", 1 }, "Filter env amount", NR (-1.f, 1.f), 0.f));
     l.add (std::make_unique<APF> (PID { "fkey", 1 }, "Key tracking", NR (0.f, 1.f), 0.f));
+
+    l.add (std::make_unique<APC> (PID { "f2type", 1 }, "Filter 2 type", juce::StringArray { "Off", "Ladder 24", "Ladder 12", "Band", "High" }, 0));
+    l.add (std::make_unique<APF> (PID { "f2cut", 1 }, "Filter 2 cutoff", NR (20.f, 20000.f, 0.f, 0.3f), 2000.f));
+    l.add (std::make_unique<APF> (PID { "f2res", 1 }, "Filter 2 resonance", NR (0.f, 1.f), 0.f));
 
     auto time = [&] (const char* id, const char* nm, float def)
     {
@@ -57,6 +65,11 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     time ("aa", "Amp attack", 0.003f); time ("ad", "Amp decay", 0.3f);
     l.add (std::make_unique<APF> (PID { "as", 1 }, "Amp sustain", NR (0.f, 1.f), 0.8f));
     time ("ar", "Amp release", 0.15f);
+    time ("e3a", "Env 3 attack", 0.005f); time ("e3d", "Env 3 decay", 0.4f);
+    l.add (std::make_unique<APF> (PID { "e3s", 1 }, "Env 3 sustain", NR (0.f, 1.f), 0.f));
+    time ("e3r", "Env 3 release", 0.3f);
+    for (int i = 1; i <= 4; ++i)
+        l.add (std::make_unique<APF> (PID { "mac" + juce::String (i), 1 }, "Macro " + juce::String (i), NR (0.f, 1.f), 0.f));
 
     l.add (std::make_unique<APF> (PID { "poslenv", 1 }, "Position by filter env", NR (-1.f, 1.f), 0.f));
     l.add (std::make_unique<APB> (PID { "mono", 1 }, "Mono", false));

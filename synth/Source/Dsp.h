@@ -1,4 +1,4 @@
-// Loop Synth: sound engine. Plain C++ (no JUCE), so it can be tested on its own.
+// Cosmix: sound engine. Plain C++ (no JUCE), so it can be tested on its own.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -26,8 +26,8 @@ constexpr int kMaxUni = 7;
 constexpr int kVoices = 16;
 constexpr int kNumLfo = 3;
 constexpr int kNumMod = 8;
-constexpr int kNumSrc = 10;       // 0 none, 1-3 LFO, 4 filter env, 5 amp env, 6 velocity, 7 key, 8 mod wheel, 9 random
-constexpr int kNumDst = 11;       // 0 none, 1 A pos, 2 B pos, 3 A pitch, 4 B pitch, 5 pitch all, 6 cutoff, 7 resonance, 8 A level, 9 B level, 10 sub
+constexpr int kNumSrc = 15;       // 0 none, 1-3 LFO, 4 filter env, 5 amp env, 6 velocity, 7 key, 8 mod wheel, 9 random, 10-13 macro 1-4, 14 envelope 3
+constexpr int kNumDst = 15;       // 0 none, 1 A pos, 2 B pos, 3 A pitch, 4 B pitch, 5 pitch all, 6 cutoff, 7 resonance, 8 A level, 9 B level, 10 sub, 11 A warp, 12 B warp, 13 FM, 14 cutoff 2
 constexpr double kDivBeats[8] = { 16, 8, 4, 2, 1, 0.5, 0.25, 0.125 };
 
 inline double pow2 (double x) { return std::exp2 (x); }
@@ -315,7 +315,8 @@ inline float readTable (const float* t, double ph)
 }
 
 // ---------------------------------------------------------------- parameters (one snapshot per block)
-struct OscP { int table = 0; float pos = 0, fine = 0, level = 1, det = 0.2f, spread = 0.5f; int oct = 0, uni = 1; };
+// warpMode: 0 off, 1 sync, 2 bend +, 3 bend -, 4 mirror, 5 quantize
+struct OscP { int table = 0; float pos = 0, fine = 0, level = 1, det = 0.2f, spread = 0.5f; int oct = 0, uni = 1; int warpMode = 0; float warp = 0; };
 
 struct P
 {
@@ -326,6 +327,10 @@ struct P
     float fa = 0.005f, fd = 0.3f, fs = 0.5f, fr = 0.2f;
     float aa = 0.003f, ad = 0.3f, as = 0.8f, ar = 0.15f;
     float posEnv = 0, glide = 0, bend = 2, master = 0.7f, dist = 0, velSens = 0.6f;
+    float fm = 0;                                   // oscillator B phase-modulates A
+    int f2type = 0; float f2cut = 2000, f2res = 0;   // second filter, in series after the first (0 = off)
+    float e3a = 0.005f, e3d = 0.4f, e3s = 0.f, e3r = 0.3f;   // free envelope 3 (a modulation source)
+    float macro[4] = { 0, 0, 0, 0 };
     int dtype = 0;
     bool mono = false;
     struct Lfo { int shape = 0; float rate = 2.0f; bool sync = false; int div = 4; } lfo[kNumLfo];
@@ -403,13 +408,14 @@ struct Voice
     double phA[kMaxUni] = {}, phB[kMaxUni] = {}, phSub = 0;
     double lfoPh[kNumLfo] = {};
     float lfoSh[kNumLfo] = {}, rnd = 0;
-    Env amp, fenv;
-    Ladder lad[2];
+    Env amp, fenv, e3;
+    Ladder lad[2], lad2[2];
 };
 
 struct BlockCtx
 {
-    EnvC ea, ef;
+    EnvC ea, ef, e3c;
+    float macro[4] = {};
     double glideC = 1;
     float ratio[2][kMaxUni];
     float gl[2][kMaxUni], gr[2][kMaxUni];
@@ -439,7 +445,7 @@ public:
 
     void allOff()
     {
-        for (auto& v : voices) { v.active = false; v.gate = false; v.sus = false; v.amp = Env(); v.fenv = Env(); v.lad[0].reset(); v.lad[1].reset(); }
+        for (auto& v : voices) { v.active = false; v.gate = false; v.sus = false; v.amp = Env(); v.fenv = Env(); v.e3 = Env(); v.lad[0].reset(); v.lad[1].reset(); v.lad2[0].reset(); v.lad2[1].reset(); }
         held.clear();
     }
 
@@ -500,10 +506,12 @@ public:
     void render (float* L, float* R, int n, const P& p)
     {
         voicesMono = p.mono;
-        if (smRes < 0) { smCut = std::log (p.cut); smRes = p.res; smVol = p.master; smDrv = p.fdrive; }
+        if (smRes < 0) { smCut = std::log (p.cut); smRes = p.res; smVol = p.master; smDrv = p.fdrive; smCut2 = std::log (std::clamp ((double) p.f2cut, 20.0, 20000.0)); smRes2 = p.f2res; }
         BlockCtx c;
         c.ea = makeEnvC (p.aa, p.ad, p.ar, sr);
         c.ef = makeEnvC (p.fa, p.fd, p.fr, sr);
+        c.e3c = makeEnvC (p.e3a, p.e3d, p.e3r, sr);
+        for (int k = 0; k < 4; ++k) c.macro[k] = p.macro[k];
         c.glideC = p.glide > 0.001f ? 1.0 - std::exp (-1.0 / (p.glide * sr)) : 1.0;
         c.bendSemis = bendNorm * p.bend;
         c.modw = modw;
@@ -531,13 +539,15 @@ public:
                 c.gr[o][j] = (float) std::sin (pan * kPi * 0.5);
             }
         }
-        if (n > (int) cutA.size()) { cutA.resize ((size_t) n); resA.resize ((size_t) n); drvA.resize ((size_t) n); volA.resize ((size_t) n); }
+        if (n > (int) cutA.size()) { cutA.resize ((size_t) n); resA.resize ((size_t) n); drvA.resize ((size_t) n); volA.resize ((size_t) n); cut2A.resize ((size_t) n); res2A.resize ((size_t) n); }
         const double tc = 1.0 - std::exp (-1.0 / (0.004 * sr));
-        const double lc = std::log (std::clamp ((double) p.cut, 20.0, 20000.0));
+        const double lc = std::log (std::clamp ((double) p.cut, 20.0, 20000.0)), lc2 = std::log (std::clamp ((double) p.f2cut, 20.0, 20000.0));
         for (int i = 0; i < n; ++i)
         {
             smCut += (lc - smCut) * tc; smRes += (p.res - smRes) * tc; smDrv += (p.fdrive - smDrv) * tc; smVol += (p.master - smVol) * tc;
+            smCut2 += (lc2 - smCut2) * tc; smRes2 += (p.f2res - smRes2) * tc;
             cutA[(size_t) i] = (float) std::exp (smCut); resA[(size_t) i] = (float) smRes; drvA[(size_t) i] = (float) smDrv; volA[(size_t) i] = (float) smVol;
+            cut2A[(size_t) i] = (float) std::exp (smCut2); res2A[(size_t) i] = (float) smRes2;
         }
         std::fill (L, L + n, 0.0f); std::fill (R, R + n, 0.0f);
         for (auto& v : voices) if (v.active) renderVoice (v, L, R, n, p, c);
@@ -568,14 +578,14 @@ private:
     std::shared_ptr<Tables> tables;
     std::array<Voice, kVoices> voices;
     std::vector<int> held;
-    std::vector<float> cutA, resA, drvA, volA;
-    double sr = 44100, bendNorm = 0, modw = 0, smCut = 0, smRes = -1, smVol = 0.7, smDrv = 1;
+    std::vector<float> cutA, resA, drvA, volA, cut2A, res2A;
+    double sr = 44100, bendNorm = 0, modw = 0, smCut = 0, smRes = -1, smVol = 0.7, smDrv = 1, smCut2 = 0, smRes2 = 0;
     bool pedal = false, voicesMono = false;
     uint64_t counter = 0, rng = 0x9E3779B97F4A7C15ull;
 
     double rand01() { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return (double) (rng >> 11) / 9007199254740992.0; }
 
-    void release (Voice& v) { v.gate = false; v.amp.off(); v.fenv.off(); }
+    void release (Voice& v) { v.gate = false; v.amp.off(); v.fenv.off(); v.e3.off(); }
 
     void start (Voice& v, int note, const P& p, bool keepPitch)
     {
@@ -585,7 +595,7 @@ private:
         v.phSub = 0;
         for (int l = 0; l < kNumLfo; ++l) { v.lfoPh[l] = 0; v.lfoSh[l] = (float) (rand01() * 2.0 - 1.0); }
         v.rnd = (float) (rand01() * 2.0 - 1.0);
-        v.amp.on(); v.fenv.on();
+        v.amp.on(); v.fenv.on(); v.e3 = Env(); v.e3.on();
         v.fenv.v = 0;
         if (! v.lad[0].z[0] && ! v.lad[0].z[3]) { /* fresh voice: filters already clear */ }
     }
@@ -610,11 +620,26 @@ private:
         }
     }
 
-    inline void oscSum (const OscP& o, int idx, double* ph, double fBase, float pos, float level, double semis, const BlockCtx& c, float& l, float& r) const
+    // Phase warp: maps the oscillator phase before the table lookup. `mfac` says how much richer the spectrum gets (for the mip choice).
+    static inline double warpPhase (int mode, float a, double x, double& mfac)
+    {
+        switch (mode)
+        {
+            case 1: { const double k = 1.0 + 7.0 * a; mfac = k; const double y = x * k; return y - std::floor (y); }               // hard sync
+            case 2: { mfac = 1.0 + 3.0 * a; return std::pow (x, 1.0 + 3.0 * a); }                                                 // bend +
+            case 3: { mfac = 1.0 + 3.0 * a; return std::pow (x, 1.0 / (1.0 + 3.0 * a)); }                                         // bend -
+            case 4: { mfac = 1.0 + a; const double t = x < 0.5 ? 2.0 * x : 2.0 - 2.0 * x; return x + (t - x) * a; }                 // mirror
+            case 5: { mfac = 1.0 + 3.0 * a; const double n = 64.0 - 60.0 * a; return std::floor (x * n) / n; }                    // quantize
+            default: mfac = 1.0; return x;
+        }
+    }
+
+    inline void oscSum (const OscP& o, int idx, double* ph, double fBase, float pos, float level, double semis, const BlockCtx& c, float& l, float& r, float warp = 0.f, float pm = 0.f) const
     {
         const int un = std::clamp (o.uni, 1, kMaxUni);
         const TSet* ts = tables->get (o.table);
         const double f0 = fBase * pow2 (o.oct + o.fine / 1200.0 + semis / 12.0), inv = 1.0 / sr;
+        const int wmode = warp > 0.0005f ? o.warpMode : 0;
         int fi = 0, f1 = 0; float ff = 0;
         if (ts->frames > 1)
         {
@@ -626,8 +651,11 @@ private:
         {
             const double f = f0 * c.ratio[idx][j];
             ph[j] += f * inv; ph[j] -= std::floor (ph[j]);
-            const int m = mipFor (f, sr, ts->topHarm);
-            const float s = readTable (ts->at (fi, m), ph[j]) * (1.0f - ff) + (ff > 0 ? readTable (ts->at (f1, m), ph[j]) * ff : 0.0f);
+            double x = ph[j], mfac = 1.0;
+            if (pm != 0.f) { x += (double) pm; x -= std::floor (x); }
+            if (wmode) x = warpPhase (wmode, std::clamp (warp, 0.f, 1.f), x, mfac);
+            const int m = mipFor (f * mfac * (pm != 0.f ? 2.0 : 1.0), sr, ts->topHarm);
+            const float s = readTable (ts->at (fi, m), x) * (1.0f - ff) + (ff > 0 ? readTable (ts->at (f1, m), x) * ff : 0.0f);
             l += s * c.gl[idx][j]; r += s * c.gr[idx][j];
         }
         l *= c.uniNorm[idx] * level; r *= c.uniNorm[idx] * level;
@@ -640,8 +668,8 @@ private:
         for (int i = 0; i < n; ++i)
         {
             v.pitch += (v.pitchT - v.pitch) * c.glideC;
-            const double ae = v.amp.tick (c.ea, sus), fe = v.fenv.tick (c.ef, fsus);
-            if (v.amp.st == Env::Idle) { v.active = false; v.gate = false; v.lad[0].reset(); v.lad[1].reset(); return; }
+            const double ae = v.amp.tick (c.ea, sus), fe = v.fenv.tick (c.ef, fsus), e3 = v.e3.tick (c.e3c, p.e3s);
+            if (v.amp.st == Env::Idle) { v.active = false; v.gate = false; v.lad[0].reset(); v.lad[1].reset(); v.lad2[0].reset(); v.lad2[1].reset(); return; }
             const double fBase = 440.0 * pow2 ((v.pitch + c.bendSemis - 69.0) / 12.0);
             float md[kNumDst] = {};
             if (c.anyMod)
@@ -654,14 +682,21 @@ private:
                     if (v.lfoPh[l] >= 1.0) { v.lfoPh[l] -= std::floor (v.lfoPh[l]); v.lfoSh[l] = (float) (rand01() * 2.0 - 1.0); }
                     src[1 + l] = lfoShape (p.lfo[l].shape, v.lfoPh[l], v.lfoSh[l]);
                 }
-                src[4] = (float) fe; src[5] = (float) ae; src[6] = v.vel; src[7] = (float) ((v.pitch - 60.0) / 36.0); src[8] = (float) c.modw; src[9] = v.rnd;
+                src[4] = (float) fe; src[5] = (float) ae; src[6] = v.vel; src[7] = (float) ((v.pitch - 60.0) / 36.0); src[8] = (float) c.modw; src[9] = v.rnd; for (int k = 0; k < 4; ++k) src[10 + k] = c.macro[k]; src[14] = (float) e3;
                 for (int m = 0; m < c.nSlots; ++m) md[c.slotDst[m]] += src[c.slotSrc[m]] * c.slotAmt[m];
             }
             float al = 0, ar = 0, bl = 0, br = 0;
             const float pos = (float) std::clamp (p.posEnv * fe, -1.0, 1.0);
             const float lvA = std::clamp (p.a.level + md[8], 0.0f, 1.5f), lvB = std::clamp (p.b.level + md[9], 0.0f, 1.5f);
-            if (lvA > 0.0001f) oscSum (p.a, 0, v.phA, fBase, std::clamp (p.a.pos + pos + md[1], 0.0f, 1.0f), lvA, (md[3] + md[5]) * 24.0, c, al, ar);
-            if (lvB > 0.0001f) oscSum (p.b, 1, v.phB, fBase, std::clamp (p.b.pos + pos + md[2], 0.0f, 1.0f), lvB, (md[4] + md[5]) * 24.0, c, bl, br);
+            const float fmAmt = std::clamp (p.fm + md[13], 0.0f, 1.0f);
+            const float wA = std::clamp (p.a.warp + md[11], 0.0f, 1.0f), wB = std::clamp (p.b.warp + md[12], 0.0f, 1.0f);
+            float bmono = 0;
+            if (lvB > 0.0001f || fmAmt > 0.0005f)
+            {
+                oscSum (p.b, 1, v.phB, fBase, std::clamp (p.b.pos + pos + md[2], 0.0f, 1.0f), 1.0f, (md[4] + md[5]) * 24.0, c, bl, br, wB);
+                bmono = 0.5f * (bl + br); bl *= lvB; br *= lvB;
+            }
+            if (lvA > 0.0001f) oscSum (p.a, 0, v.phA, fBase, std::clamp (p.a.pos + pos + md[1], 0.0f, 1.0f), lvA, (md[3] + md[5]) * 24.0, c, al, ar, wA, fmAmt * bmono);
             float sub = 0;
             const float subLv = std::clamp (p.sub + md[10], 0.0f, 1.5f);
             if (subLv > 0.0001f) { v.phSub += fBase * 0.5 / sr; v.phSub -= std::floor (v.phSub); sub = (float) std::sin (2.0 * kPi * v.phSub) * subLv; }
@@ -672,6 +707,13 @@ private:
             const double g = std::tan (kPi * fc / sr), k = 4.0 * std::clamp ((double) resA[(size_t) i] + md[7], 0.0, 1.05), dr = std::max (1.0, (double) drvA[(size_t) i]);
             sl = (float) v.lad[0].process (sl, g, k, dr, p.ftype);
             sr2 = (float) v.lad[1].process (sr2, g, k, dr, p.ftype);
+            if (p.f2type > 0)
+            {
+                const double fc2 = std::clamp ((double) cut2A[(size_t) i] * pow2 (md[14] * 5.0), 20.0, nyq);
+                const double g2 = std::tan (kPi * fc2 / sr), k2 = 4.0 * std::clamp ((double) res2A[(size_t) i], 0.0, 1.05);
+                sl = (float) v.lad2[0].process (sl, g2, k2, 1.0, p.f2type - 1);
+                sr2 = (float) v.lad2[1].process (sr2, g2, k2, 1.0, p.f2type - 1);
+            }
             const float amp = (float) ae * velG;
             L[i] += sl * amp; R[i] += sr2 * amp;
         }

@@ -24,8 +24,8 @@ struct Track
 {
     int id = 0;
     std::string name;
-    ls::P synth;                 // Loop Synth parameters of this track's instrument
-    InstSpec inst;               // when inst.type is not None the track plays this built-in instrument instead of Loop Synth
+    ls::P synth;                 // Cosmix parameters of this track's instrument
+    InstSpec inst;               // when inst.type is not None the track plays this built-in instrument instead of Cosmix
     float gain = 1.0f;           // linear fader value
     float pan = 0.0f;            // -1 .. 1
     bool mute = false, solo = false;
@@ -45,18 +45,22 @@ struct Project
     std::vector<FxSpec> masterFx;                    // after the master fader
 };
 
-// Loop Synth parameter by its plugin parameter id (same names as in the VST3), e.g. "a_table", "cut", "l1_rate", "m1_amt"
+// Cosmix parameter by its plugin parameter id (same names as in the VST3), e.g. "a_table", "cut", "l1_rate", "m1_amt"
 inline bool setSynthParam (ls::P& p, const std::string& id, float v)
 {
     auto osc = [&] (ls::OscP& o, const std::string& k) -> bool
     {
         if (k == "table") o.table = (int) v; else if (k == "pos") o.pos = v; else if (k == "oct") o.oct = (int) v; else if (k == "fine") o.fine = v;
-        else if (k == "level") o.level = v; else if (k == "uni") o.uni = (int) v; else if (k == "det") o.det = v; else if (k == "spread") o.spread = v; else return false;
+        else if (k == "level") o.level = v; else if (k == "uni") o.uni = (int) v; else if (k == "det") o.det = v; else if (k == "spread") o.spread = v;
+        else if (k == "warpm") o.warpMode = (int) v; else if (k == "warp") o.warp = v; else return false;
         return true;
     };
     if (id.size() > 2 && id[1] == '_' && id[0] == 'a') return osc (p.a, id.substr (2));
     if (id.size() > 2 && id[1] == '_' && id[0] == 'b') return osc (p.b, id.substr (2));
-    if (id == "sub") p.sub = v; else if (id == "rnd") p.rndPhase = v; else if (id == "ftype") p.ftype = (int) v; else if (id == "cut") p.cut = v;
+    if (id == "fm") p.fm = v; else if (id == "f2type") p.f2type = (int) v; else if (id == "f2cut") p.f2cut = v; else if (id == "f2res") p.f2res = v;
+    else if (id == "e3a") p.e3a = v; else if (id == "e3d") p.e3d = v; else if (id == "e3s") p.e3s = v; else if (id == "e3r") p.e3r = v;
+    else if (id.size() == 4 && id.compare (0, 3, "mac") == 0 && id[3] >= '1' && id[3] <= '4') p.macro[id[3] - '1'] = v;
+    else if (id == "sub") p.sub = v; else if (id == "rnd") p.rndPhase = v; else if (id == "ftype") p.ftype = (int) v; else if (id == "cut") p.cut = v;
     else if (id == "res") p.res = v; else if (id == "fdrive") p.fdrive = v; else if (id == "fenv") p.fenv = v; else if (id == "fkey") p.fkey = v;
     else if (id == "fa") p.fa = v; else if (id == "fd") p.fd = v; else if (id == "fs") p.fs = v; else if (id == "fr") p.fr = v;
     else if (id == "aa") p.aa = v; else if (id == "ad") p.ad = v; else if (id == "as") p.as = v; else if (id == "ar") p.ar = v;
@@ -280,7 +284,7 @@ private:
         }
         return out;
     }
-    // note and render dispatch: a track plays its built-in instrument when it has one, otherwise Loop Synth
+    // note and render dispatch: a track plays its built-in instrument when it has one, otherwise Cosmix
     static void trkOn (const Plan& P, size_t i, int pitch, float vel) { if (P.inst[i]) P.inst[i]->noteOn (pitch, vel, P.proj.tracks[i].inst); else P.rt[i]->synth->noteOn (pitch, vel, P.proj.tracks[i].synth); }
     static void trkOff (const Plan& P, size_t i, int pitch) { if (P.inst[i]) P.inst[i]->noteOff (pitch); else P.rt[i]->synth->noteOff (pitch); }
     static void trkAllOff (const Plan& P, size_t i) { if (P.inst[i]) P.inst[i]->allOff(); else P.rt[i]->synth->allOff(); }

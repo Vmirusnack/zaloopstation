@@ -118,7 +118,7 @@ int main (int argc, char** argv)
         double md = 0; for (size_t i = 0; i < A.size(); ++i) md = std::max (md, (double) std::fabs (A[i] - B2[i]));
         CHECK (md < 1e-3, "effects give the same result for different block sizes");
     }
-    // 9. built-in instruments on tracks: a kick track and a drum track play at their beats, and mix with a Loop Synth track
+    // 9. built-in instruments on tracks: a kick track and a drum track play at their beats, and mix with a Cosmix track
     {
         le::Project p; p.bpm = 120;
         le::Track k; k.id = 1; k.inst.init (le::InstType::Kick); le::Clip c; c.len = 4; c.notes.push_back ({ 1.0, 0.25, 36, 1.0f }); k.clips.push_back (c);

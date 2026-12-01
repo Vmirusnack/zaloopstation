@@ -5,7 +5,7 @@ A DAW for hardcore, hardstyle, uptempo, frenchcore and techno, plus a wavetable 
 | Folder | What it is | Workflow |
 |---|---|---|
 | `app/` | Loop Studio as an installable app: Windows (.exe installer and portable), macOS (.dmg), Android (.apk) | Build Loop Studio apps |
-| `synth/` | Loop Synth: a wavetable synth plugin (VST3, Windows and macOS) | Build Loop Synth |
+| `synth/` | Cosmix: a wavetable synth plugin (VST3, Windows and macOS) | Build Cosmix |
 
 Open the **Actions** tab, pick a finished run and download the files from **Artifacts**.
 
@@ -17,7 +17,7 @@ Open the **Actions** tab, pick a finished run and download the files from **Arti
 - **macOS:** open the .dmg, drag Loop Studio to Applications. The app is unsigned: the first time, right-click it and choose Open.
 - **Android:** open the .apk on the phone and allow installing from this source. Play Protect may warn because the app is not from the store.
 
-## Loop Synth (VST3)
+## Cosmix (VST3)
 
 Native C++ sound engine (`synth/Source/Dsp.h`, no JUCE inside) wrapped by JUCE for the plugin format and window.
 

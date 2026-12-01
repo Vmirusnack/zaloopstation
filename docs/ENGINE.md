@@ -18,7 +18,7 @@ The Web Audio engine inside the HTML app stays as the fallback for the browser /
 
 ## Stages
 
-1. **Core (done in this repo)**: transport, loop, instrument tracks (Loop Synth), mixer, live notes, TCP protocol, offline render and tests.
+1. **Core (done in this repo)**: transport, loop, instrument tracks (Cosmix), mixer, live notes, TCP protocol, offline render and tests.
 2. **Connect the UI**: Electron starts LoopEngine and sends the project; the arrange view, piano roll, mixer meters and transport show engine data. The Web Audio engine is used when no LoopEngine is running.
 3. **Audio**: audio tracks and samples (sample-accurate clips, fades, time stretch), recording, sends and buses, plugin delay compensation, export.
 4. **Built-in effects in C++**: EQ, compressor, OTT, reverb, delay, distortion, Key Harmonizer (already in C++), autotune.
@@ -29,7 +29,7 @@ The Web Audio engine inside the HTML app stays as the fallback for the browser /
 
 Commands to the engine: `hello`, `project`, `play`, `stop`, `seek {beats}`, `panic`, `note {track,pitch,vel,on}`, `devices`, `setDevice {name,buffer}`.
 
-`project` carries `{bpm, master, loop:{on,start,end}, tracks:[{id,name,gain,pan,mute,solo,synth:{<Loop Synth parameter id>:value},clips:[{start,len,notes:[[pitch,start,len,vel]]}]}]}`; times are in beats.
+`project` carries `{bpm, master, loop:{on,start,end}, tracks:[{id,name,gain,pan,mute,solo,synth:{<Cosmix parameter id>:value},clips:[{start,len,notes:[[pitch,start,len,vel]]}]}]}`; times are in beats.
 
 From the engine: `hello` (device, sample rate, buffer, output latency), and `state` about 30 times a second: `{playing, pos (beats), master:[l,r], tracks:[peak]}`.
 
@@ -45,4 +45,7 @@ Run: `LoopEngine --port 47821 --buffer 256`.
 Protocol additions: `project` now also carries `buses:[{id,name,gain,pan,mute,fx}]`, `masterFx:[...]`, and per track `fx:[{type,on,p:{...}}]`, `sends:{busId:level}`. The engine answers `{t:"unsupported",effects:[...]}` when a project uses effects it does not have.
 
 * Instruments in C++ (`engine/Source/Inst.h`, tests in `engine/test/inst_test.cpp`): Kick Designer (synth kick, not the sample pack yet), Drum Kit (standard and hard dance), Hard Synth (unison, FM, vibrato, dive, filter envelope, sub) with the oversampled drive/clip shaper. Track JSON: `inst:{type:"kick"|"drums"|"hard",p:{...}}`.
-* The page sends drums, synth kicks, Hard Synth and Loop Synth tracks to the engine when it runs inside the desktop app (Appearance > Native engine, on by default). Export still renders in the page. Not native yet: Acid, Bass/Pad/Keys/Synth, Wavetable Synth, Kick Builder, Kick sample pack, FX Riser, Slicer, audio tracks. They keep playing in the page, so a project mixes both engines until those are ported.
+* The page sends drums, synth kicks, Hard Synth and Cosmix tracks to the engine when it runs inside the desktop app (Appearance > Native engine, on by default). Export still renders in the page. Not native yet: Acid, Bass/Pad/Keys/Synth, Wavetable Synth, Kick Builder, Kick sample pack, FX Riser, Slicer, audio tracks. They keep playing in the page, so a project mixes both engines until those are ported.
+
+## Cosmix (the synth)
+The synth is called **Cosmix** (VST3 `Cosmix.vst3`, track type "Cosmix (native)"). Besides two wavetable oscillators it has per-oscillator warp (Sync, Bend +/-, Mirror, Quantize; ids `a_warpm`, `a_warp`, `b_warpm`, `b_warp`), FM from B to A (`fm`), a second filter in series (`f2type`, `f2cut`, `f2res`), four macros (`mac1`..`mac4`) and a third envelope (`e3a`, `e3d`, `e3s`, `e3r`). Macros and Envelope 3 are modulation sources; warp, FM and Cutoff 2 are modulation destinations.

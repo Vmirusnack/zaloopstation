@@ -1,4 +1,4 @@
-name: Build Loop Synth
+name: Build Cosmix
 
 on:
   push:
@@ -40,7 +40,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: LoopSynth-${{ runner.os }}
+          name: Cosmix-${{ runner.os }}
           path: out
 
   release:
@@ -60,8 +60,8 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: synth-latest
-          name: Loop Synth plugin (latest build)
+          name: Cosmix plugin (latest build)
           body: |
-            Latest build of the Loop Synth plugin (VST3 plus stand-alone program).
-            Unzip, copy the Loop Synth.vst3 folder into your VST3 folder and rescan plugins in your DAW.
+            Latest build of the Cosmix plugin (VST3 plus stand-alone program).
+            Unzip, copy the Cosmix.vst3 folder into your VST3 folder and rescan plugins in your DAW.
           files: out/*

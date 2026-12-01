@@ -1,4 +1,4 @@
-// Standalone checks for the Loop Synth engine (no JUCE).  g++ -O2 -std=c++17 dsp_test.cpp -o dsp_test && ./dsp_test [wavetable.wav ...]
+// Standalone checks for the Cosmix engine (no JUCE).  g++ -O2 -std=c++17 dsp_test.cpp -o dsp_test && ./dsp_test [wavetable.wav ...]
 #include "../Source/Dsp.h"
 #include <cstdio>
 #include <fstream>
@@ -79,6 +79,30 @@ int main (int argc, char** argv)
         std::vector<float> L (4096), R (4096); bool ok = true;
         for (int b : { 1, 7, 64, 333, 4096 }) { s.render (L.data(), R.data(), b, p); for (int i = 0; i < b; ++i) if (! std::isfinite (L[(size_t) i]) || std::fabs (L[(size_t) i]) > 4.01f) ok = false; }
         CHECK (ok, "20 notes, odd block sizes: finite and bounded");
+    }
+
+    // 5b. new sound-shaping: warp modes, FM, second filter, macros, envelope 3
+    {
+        auto diff = [] (const std::vector<float>& a, const std::vector<float>& b) { double d = 0; for (size_t i = 4800; i < a.size() && i < b.size(); ++i) d += std::fabs ((double) a[i] - b[i]); return d; };
+        ls::P base; base.a.table = 0; base.a.pos = 0.0f; base.b.level = 0; base.cut = 20000.f;
+        ls::Synth s0; s0.prepare (48000); auto ref = renderNote (s0, base, 48, 0.6);
+        for (int m = 1; m <= 5; ++m)
+        {
+            ls::Synth s; s.prepare (48000); ls::P p = base; p.a.warpMode = m; p.a.warp = 0.7f; auto o = renderNote (s, p, 48, 0.6);
+            char msg[64]; std::snprintf (msg, sizeof msg, "warp mode %d changes the sound and stays finite", m);
+            CHECK (finite (o) && diff (o, ref) > 20.0 && rms (o, 4800, 20000) > 0.02, msg);
+        }
+        { ls::Synth s; s.prepare (48000); ls::P p = base; p.b.level = 0; p.b.oct = 1; p.fm = 0.8f; auto o = renderNote (s, p, 48, 0.6);
+          CHECK (finite (o) && diff (o, ref) > 20.0, "FM from oscillator B changes oscillator A"); }
+        { ls::Synth s; s.prepare (48000); ls::P p = base; p.f2type = 1; p.f2cut = 300.f; p.f2res = 0.3f; auto o = renderNote (s, p, 60, 0.6);
+          ls::Synth sr; sr.prepare (48000); auto r2 = renderNote (sr, base, 60, 0.6);
+          CHECK (finite (o) && bright (o, 4800, 20000) < bright (r2, 4800, 20000) * 0.8, "second filter darkens the sound"); }
+        { ls::Synth s; s.prepare (48000); ls::P p = base; p.macro[0] = 1.0f; p.mod[0].src = 10; p.mod[0].dst = 6; p.mod[0].amt = -0.9f; auto o = renderNote (s, p, 60, 0.6);
+          ls::Synth sr; sr.prepare (48000); auto r2 = renderNote (sr, base, 60, 0.6);
+          CHECK (finite (o) && bright (o, 4800, 20000) < bright (r2, 4800, 20000) * 0.8, "macro 1 routed to cutoff closes the filter"); }
+        { ls::Synth s; s.prepare (48000); ls::P p = base; p.e3a = 0.001f; p.e3d = 0.15f; p.e3s = 0.f; p.mod[0].src = 14; p.mod[0].dst = 6; p.mod[0].amt = -1.0f; auto o = renderNote (s, p, 48, 0.8);
+          const double early = bright (o, 1000, 3000), late = bright (o, 24000, 36000);
+          CHECK (finite (o) && late > early * 1.3, "envelope 3 sweeps the cutoff down then lets it recover"); }
     }
 
     // 6. real files given on the command line

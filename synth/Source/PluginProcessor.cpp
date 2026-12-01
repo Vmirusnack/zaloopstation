@@ -54,6 +54,11 @@ void LoopSynthProcessor::readParams (ls::P& p) const
     };
     osc (p.a, "a_table", "a_pos", "a_oct", "a_fine", "a_level", "a_uni", "a_det", "a_spread");
     osc (p.b, "b_table", "b_pos", "b_oct", "b_fine", "b_level", "b_uni", "b_det", "b_spread");
+    p.a.warpMode = (int) get ("a_warpm"); p.a.warp = get ("a_warp"); p.b.warpMode = (int) get ("b_warpm"); p.b.warp = get ("b_warp");
+    p.fm = get ("fm");
+    p.f2type = (int) get ("f2type"); p.f2cut = get ("f2cut"); p.f2res = get ("f2res");
+    p.e3a = get ("e3a"); p.e3d = get ("e3d"); p.e3s = get ("e3s"); p.e3r = get ("e3r");
+    p.macro[0] = get ("mac1"); p.macro[1] = get ("mac2"); p.macro[2] = get ("mac3"); p.macro[3] = get ("mac4");
     p.sub = get ("sub"); p.rndPhase = get ("rnd");
     p.ftype = (int) get ("ftype"); p.cut = get ("cut"); p.res = get ("res"); p.fdrive = get ("fdrive"); p.fenv = get ("fenv"); p.fkey = get ("fkey");
     p.fa = get ("fa"); p.fd = get ("fd"); p.fs = get ("fs"); p.fr = get ("fr");

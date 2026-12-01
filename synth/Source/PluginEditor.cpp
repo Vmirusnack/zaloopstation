@@ -151,6 +151,10 @@ LoopSynthEditor::LoopSynthEditor (LoopSynthProcessor& p) : AudioProcessorEditor 
     osc ("OSC A", "a_table", "a_pos", "a_oct", "a_fine", "a_level", "a_uni", "a_det", "a_spread");
     osc ("OSC B", "b_table", "b_pos", "b_oct", "b_fine", "b_level", "b_uni", "b_det", "b_spread");
 
+    { auto& s = newSection ("WARP / FM", 0);
+      addCombo (s, "a_warpm", "A warp"); addCombo (s, "b_warpm", "B warp");
+      addKnob (s, "a_warp", "A amount"); addKnob (s, "b_warp", "B amount"); addKnob (s, "fm", "FM B>A"); }
+
     { auto& s = newSection ("SUB / MIX", 0);
       addKnob (s, "sub", "Sub"); addKnob (s, "rnd", "Rand phase"); addKnob (s, "master", "Master"); }
 
@@ -158,6 +162,10 @@ LoopSynthEditor::LoopSynthEditor (LoopSynthProcessor& p) : AudioProcessorEditor 
       addCombo (s, "ftype", "Type");
       addKnob (s, "cut", "Cutoff"); addKnob (s, "res", "Resonance"); addKnob (s, "fdrive", "Drive");
       addKnob (s, "fenv", "Env amount"); addKnob (s, "fkey", "Key track"); addKnob (s, "poslenv", "Pos by env"); }
+
+    { auto& s = newSection ("FILTER 2 (SERIES)", 0);
+      addCombo (s, "f2type", "Type");
+      addKnob (s, "f2cut", "Cutoff"); addKnob (s, "f2res", "Resonance"); }
 
     { auto& s = newSection ("FILTER ENVELOPE", 0);
       addKnob (s, "fa", "Attack"); addKnob (s, "fd", "Decay"); addKnob (s, "fs", "Sustain"); addKnob (s, "fr", "Release"); }
@@ -183,6 +191,10 @@ LoopSynthEditor::LoopSynthEditor (LoopSynthProcessor& p) : AudioProcessorEditor 
         addCombo (s, pre + "div", "Rate");
         addKnob (s, pre + "rate", "Hz (free)");
     }
+    { auto& s = newSection ("ENVELOPE 3", 1);
+      addKnob (s, "e3a", "Attack"); addKnob (s, "e3d", "Decay"); addKnob (s, "e3s", "Sustain"); addKnob (s, "e3r", "Release"); }
+    { auto& s = newSection ("MACROS", 1);
+      addKnob (s, "mac1", "Macro 1"); addKnob (s, "mac2", "Macro 2"); addKnob (s, "mac3", "Macro 3"); addKnob (s, "mac4", "Macro 4"); }
     {
         auto& s = newSection ("MODULATION MATRIX", 1);
         for (int i = 1; i <= 8; ++i)
@@ -199,7 +211,7 @@ LoopSynthEditor::LoopSynthEditor (LoopSynthProcessor& p) : AudioProcessorEditor 
         }
     }
 
-    title.setText ("LOOP SYNTH", juce::dontSendNotification);
+    title.setText ("COSMIX", juce::dontSendNotification);
     title.setFont (juce::FontOptions (20.0f, juce::Font::bold));
     title.setColour (juce::Label::textColourId, juce::Colour (0xffd9c6ff));
     addAndMakeVisible (title);

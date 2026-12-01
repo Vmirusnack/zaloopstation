@@ -1,4 +1,4 @@
-// Built-in instruments of Loop Engine (besides Loop Synth): Kick Designer, Drum Kit and Hard Synth.
+// Built-in instruments of Loop Engine (besides Cosmix): Kick Designer, Drum Kit and Hard Synth.
 // They are ports of the instruments in the page (Web Audio) with the same parameter names, so a project sounds the same in both engines.
 // Plain C++ (no JUCE). Audio thread: no allocation, no locks.
 #pragma once
