@@ -56,6 +56,12 @@ void LoopSynthProcessor::readParams (ls::P& p) const
     osc (p.b, "b_table", "b_pos", "b_oct", "b_fine", "b_level", "b_uni", "b_det", "b_spread");
     osc (p.c, "c_table", "c_pos", "c_oct", "c_fine", "c_level", "c_uni", "c_det", "c_spread"); p.c.warpMode = (int) get ("c_warpm"); p.c.warp = get ("c_warp");
     p.a.warpMode = (int) get ("a_warpm"); p.a.warp = get ("a_warp"); p.b.warpMode = (int) get ("b_warpm"); p.b.warp = get ("b_warp");
+    for (int i = 0; i < ls::kRackSlots; ++i)
+    {
+        const juce::String pre = "fx" + juce::String (i + 1) + "_";
+        p.rack[i].type = (int) get ((pre + "type").toRawUTF8());
+        for (int k = 0; k < 4; ++k) p.rack[i].p[k] = get ((pre + "p" + juce::String (k + 1)).toRawUTF8());
+    }
     p.fm = get ("fm");
     p.f2type = (int) get ("f2type"); p.f2cut = get ("f2cut"); p.f2res = get ("f2res");
     p.e3a = get ("e3a"); p.e3d = get ("e3d"); p.e3s = get ("e3s"); p.e3r = get ("e3r");

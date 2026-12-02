@@ -58,6 +58,12 @@ inline bool setSynthParam (ls::P& p, const std::string& id, float v)
     if (id.size() > 2 && id[1] == '_' && id[0] == 'a') return osc (p.a, id.substr (2));
     if (id.size() > 2 && id[1] == '_' && id[0] == 'b') return osc (p.b, id.substr (2));
     if (id.size() > 2 && id[1] == '_' && id[0] == 'c') return osc (p.c, id.substr (2));
+    if (id.size() >= 7 && id.compare (0, 2, "fx") == 0 && id[2] >= '1' && id[2] <= '4' && id[3] == '_')
+    {
+        auto& r = p.rack[id[2] - '1']; const std::string k = id.substr (4);
+        if (k == "type") r.type = (int) v; else if (k.size() == 2 && k[0] == 'p' && k[1] >= '1' && k[1] <= '4') r.p[k[1] - '1'] = v; else return false;
+        return true;
+    }
     if (id == "fm") p.fm = v; else if (id == "f2type") p.f2type = (int) v; else if (id == "f2cut") p.f2cut = v; else if (id == "f2res") p.f2res = v;
     else if (id == "e3a") p.e3a = v; else if (id == "e3d") p.e3d = v; else if (id == "e3s") p.e3s = v; else if (id == "e3r") p.e3r = v;
     else if (id.size() == 4 && id.compare (0, 3, "mac") == 0 && id[3] >= '1' && id[3] <= '4') p.macro[id[3] - '1'] = v;

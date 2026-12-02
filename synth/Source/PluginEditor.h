@@ -60,7 +60,7 @@ private:
         WtView* view = nullptr;
         juce::TextButton* load = nullptr;
         juce::Label* tname = nullptr;
-        int osc = 0;
+        int osc = 0, fx = -1;
         juce::Rectangle<int> area;
     };
     struct MatRow { Combo* src; Combo* dst; Knob* amt; };
@@ -72,6 +72,7 @@ private:
     void showPage (int page);
     void loadTable (int osc);
     void refreshNames();
+    void refreshFx();
 
     LoopSynthProcessor& proc;
     std::vector<std::unique_ptr<Knob>> knobs;
@@ -84,7 +85,7 @@ private:
     std::vector<MatRow> matrix;
     juce::ComboBox presetBox;
     juce::Label title;
-    juce::TextButton tabSound { "SOUND" }, tabMod { "MODULATION" };
+    juce::TextButton tabSound { "SOUND" }, tabMod { "MODULATION" }, tabFx { "FX" };
     int page = 0;
     std::unique_ptr<juce::FileChooser> chooser;
 

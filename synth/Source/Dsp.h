@@ -10,6 +10,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include "Rack.h"
 
 namespace ls
 {
@@ -334,6 +335,7 @@ struct P
     float e3a = 0.005f, e3d = 0.4f, e3s = 0.f, e3r = 0.3f;   // free envelope 3 (a modulation source)
     float macro[4] = { 0, 0, 0, 0 };
     int dtype = 0;
+    RackSlot rack[kRackSlots];
     bool mono = false;
     struct Lfo { int shape = 0; float rate = 2.0f; bool sync = false; int div = 4; } lfo[kNumLfo];
     struct Mod { int src = 0, dst = 0; float amt = 0; } mod[kNumMod];
@@ -443,6 +445,7 @@ public:
         sr = sampleRate;
         allOff();
         smCut = 0; smRes = -1;
+        rack.prepare (sampleRate);
     }
 
     void allOff()
@@ -572,11 +575,13 @@ public:
             const float vol = volA[(size_t) i];
             L[i] = std::clamp (l * vol, -4.0f, 4.0f); R[i] = std::clamp (r * vol, -4.0f, 4.0f);
         }
+        rack.process (L, R, n, p.rack);
     }
 
     int activeVoices() const { int c = 0; for (auto& v : voices) if (v.active) ++c; return c; }
 
 private:
+    Rack rack;
     std::shared_ptr<Tables> tables;
     std::array<Voice, kVoices> voices;
     std::vector<int> held;

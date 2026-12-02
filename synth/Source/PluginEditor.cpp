@@ -212,14 +212,25 @@ LoopSynthEditor::LoopSynthEditor (LoopSynthProcessor& p) : AudioProcessorEditor 
         }
     }
 
+    // ---- page 2: effect rack (four slots; the four knobs change meaning with the effect type)
+    for (int i = 0; i < ls::kRackSlots; ++i)
+    {
+        auto& s = newSection (("FX " + juce::String (i + 1)).toRawUTF8(), 2); s.fx = i;
+        const juce::String pre = "fx" + juce::String (i + 1) + "_";
+        auto* c = addCombo (s, pre + "type", "Type");
+        c->box.onChange = [this] { refreshFx(); };
+        for (int k = 1; k <= 4; ++k) addKnob (s, pre + "p" + juce::String (k), "-");
+    }
+
     title.setText ("COSMIX", juce::dontSendNotification);
     title.setFont (juce::FontOptions (20.0f, juce::Font::bold));
     title.setColour (juce::Label::textColourId, juce::Colour (0xffd9c6ff));
     addAndMakeVisible (title);
 
-    for (auto* b : { &tabSound, &tabMod }) { addAndMakeVisible (*b); b->setClickingTogglesState (false); }
+    for (auto* b : { &tabSound, &tabMod, &tabFx }) { addAndMakeVisible (*b); b->setClickingTogglesState (false); }
     tabSound.onClick = [this] { showPage (0); };
     tabMod.onClick = [this] { showPage (1); };
+    tabFx.onClick = [this] { showPage (2); };
 
     for (int i = 0; i < proc.getNumPrograms(); ++i) presetBox.addItem (proc.getProgramName (i), i + 1);
     presetBox.setSelectedId (proc.getCurrentProgram() + 1, juce::dontSendNotification);
@@ -247,6 +258,7 @@ void LoopSynthEditor::showPage (int pg)
     page = pg;
     tabSound.setColour (juce::TextButton::buttonColourId, pg == 0 ? juce::Colour (0xff5a46a8) : juce::Colour (0xff2a2d3c));
     tabMod.setColour (juce::TextButton::buttonColourId, pg == 1 ? juce::Colour (0xff5a46a8) : juce::Colour (0xff2a2d3c));
+    tabFx.setColour (juce::TextButton::buttonColourId, pg == 2 ? juce::Colour (0xff5a46a8) : juce::Colour (0xff2a2d3c));
     for (auto& s : sections)
     {
         const bool on = s->page == pg;
@@ -258,7 +270,33 @@ void LoopSynthEditor::showPage (int pg)
         if (s->tname) s->tname->setVisible (on);
     }
     for (auto& m : matrix) { m.src->box.setVisible (pg == 1); m.dst->box.setVisible (pg == 1); m.amt->slider.setVisible (pg == 1); m.src->label.setVisible (false); m.dst->label.setVisible (false); m.amt->label.setVisible (false); }
+    refreshFx();
     resized(); repaint();
+}
+
+// the four knobs of an FX slot are named, ranged and shown per effect type
+void LoopSynthEditor::refreshFx()
+{
+    for (auto& s : sections)
+    {
+        if (s->fx < 0) continue;
+        const int type = (int) *proc.apvts.getRawParameterValue ("fx" + juce::String (s->fx + 1) + "_type");
+        const auto& d = ls::rackDef (type);
+        for (int k = 0; k < 4; ++k)
+        {
+            auto* kn = s->knobs[(size_t) k];
+            const bool used = k < d.n;
+            kn->label.setText (used ? d.k[k].label : "", juce::dontSendNotification);
+            const bool vis = used && s->page == page;
+            kn->slider.setVisible (vis); kn->label.setVisible (vis);
+            if (used)
+            {
+                const auto rk = d.k[k];
+                kn->slider.textFromValueFunction = [rk] (double v) { const float x = ls::rackMap (rk, (float) v); return juce::String (x, x >= 100.f ? 0 : x >= 10.f ? 1 : 2); };
+                kn->slider.updateText();
+            }
+        }
+    }
 }
 
 void LoopSynthEditor::loadTable (int osc)
@@ -323,7 +361,8 @@ void LoopSynthEditor::resized()
     auto top = r.removeFromTop (34);
     title.setBounds (top.removeFromLeft (170));
     tabSound.setBounds (top.removeFromLeft (90).reduced (0, 4)); top.removeFromLeft (4);
-    tabMod.setBounds (top.removeFromLeft (130).reduced (0, 4));
+    tabMod.setBounds (top.removeFromLeft (130).reduced (0, 4)); top.removeFromLeft (4);
+    tabFx.setBounds (top.removeFromLeft (70).reduced (0, 4));
     presetBox.setBounds (top.removeFromRight (240).reduced (0, 4));
     r.removeFromTop (6);
 
@@ -391,6 +430,17 @@ void LoopSynthEditor::resized()
             usedW[row] += w + 8;
             layoutSection (*s);
             ++idx;
+        }
+    }
+    else if (page == 2)
+    {
+        const int w = (r.getWidth() - 3 * 8) / 4;
+        int x = r.getX(), n = 0;
+        for (auto& s : sections)
+        {
+            if (s->page != 2) continue;
+            s->area = { x, r.getY(), w, 290 }; x += w + 8; ++n;
+            layoutSection (*s);
         }
     }
     else

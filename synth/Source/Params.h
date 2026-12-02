@@ -78,6 +78,15 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     l.add (std::make_unique<API> (PID { "bend", 1 }, "Bend range", 0, 24, 2));
     l.add (std::make_unique<APF> (PID { "vel", 1 }, "Velocity sensitivity", NR (0.f, 1.f), 0.6f));
 
+    {
+        juce::StringArray names; for (int t = 0; t < ls::kRackTypes; ++t) names.add (ls::rackDef (t).name);
+        for (int i = 1; i <= ls::kRackSlots; ++i)
+        {
+            const juce::String pre = "fx" + juce::String (i) + "_";
+            l.add (std::make_unique<APC> (PID { pre + "type", 1 }, "FX " + juce::String (i) + " type", names, 0));
+            for (int k = 1; k <= 4; ++k) l.add (std::make_unique<APF> (PID { pre + "p" + juce::String (k), 1 }, "FX " + juce::String (i) + " knob " + juce::String (k), NR (0.f, 1.f), 0.5f));
+        }
+    }
     l.add (std::make_unique<APC> (PID { "dtype", 1 }, "Distortion type", juce::StringArray { "Soft", "Hard", "Fold" }, 0));
     l.add (std::make_unique<APF> (PID { "dist", 1 }, "Distortion", NR (0.f, 1.f), 0.f));
     l.add (std::make_unique<APF> (PID { "master", 1 }, "Master", NR (0.f, 1.f), 0.7f));

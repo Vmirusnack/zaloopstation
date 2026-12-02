@@ -119,6 +119,24 @@ int main (int argc, char** argv)
         CHECK (finite (o3) && d > 20.0, "oscillator C warp changes the sound");
     }
 
+    // 5d. effect rack
+    {
+        ls::P base; base.a.table = 0; base.a.pos = 0.f;
+        auto tail = [] (ls::Synth& s, ls::P& p) { std::vector<float> L (48000), R (48000); s.noteOn (60, 1.0f, p); for (int i = 0; i < 4800; i += 256) s.render (L.data() + i, R.data() + i, 256, p); s.noteOff (60);
+            for (int i = 4864; i < 48000 - 256; i += 256) s.render (L.data() + i, R.data() + i, 256, p); return L; };
+        ls::Synth s0; s0.prepare (48000); auto dry = tail (s0, base);
+        double dryTail = rms (dry, 30000, 46000);
+        ls::Synth s1; s1.prepare (48000); ls::P r = base; r.rack[0].type = 5; r.rack[0].p[0] = 0.8f; r.rack[0].p[3] = 0.7f; auto wet = tail (s1, r);
+        CHECK (finite (wet) && rms (wet, 30000, 46000) > dryTail * 5 + 1e-4, "reverb slot keeps a tail after the note has ended");
+        ls::Synth s2; s2.prepare (48000); ls::P d = base; d.rack[1].type = 4; d.rack[1].p[0] = 0.2f; d.rack[1].p[1] = 0.6f; d.rack[1].p[2] = 0.6f; auto dl = tail (s2, d);
+        CHECK (finite (dl) && rms (dl, 30000, 46000) > dryTail * 5 + 1e-4, "delay slot repeats the sound");
+        bool ok = true; for (int t = 0; t < ls::kRackTypes; ++t) { ls::Synth s; s.prepare (48000); ls::P q = base; q.rack[2].type = t; q.rack[3].type = (t + 3) % ls::kRackTypes; for (float& x : q.rack[2].p) x = 0.9f; auto o = renderNote (s, q, 48, 0.4); if (! finite (o, 6.0f)) ok = false; }
+        CHECK (ok, "every effect type renders finite sound");
+        ls::Synth s3; s3.prepare (48000); ls::P sw = base; std::vector<float> L (4800), R (4800); s3.noteOn (60, 1.0f, sw); bool fin = true;
+        for (int t = 0; t < 40; ++t) { sw.rack[0].type = t % ls::kRackTypes; s3.render (L.data(), R.data(), 256, sw); for (int i = 0; i < 256; ++i) if (! std::isfinite (L[(size_t) i])) fin = false; }
+        CHECK (fin, "switching effect types while playing stays finite");
+    }
+
     // 6. real files given on the command line
     for (int a = 1; a < argc; ++a)
     {

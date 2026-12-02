@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'synth/**'
+      - 'engine/Source/Fx.h'
       - '.github/workflows/build-synth.yml'
   workflow_dispatch:
 
