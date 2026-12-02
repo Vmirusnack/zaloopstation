@@ -9,7 +9,7 @@ inline const juce::StringArray& tableNames() { static const juce::StringArray n 
 inline const juce::StringArray& lfoShapes()  { static const juce::StringArray n { "Sine", "Triangle", "Saw", "Square", "Sample & hold" }; return n; }
 inline const juce::StringArray& lfoDivs()    { static const juce::StringArray n { "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/8", "1/16", "1/32" }; return n; }
 inline const juce::StringArray& modSources() { static const juce::StringArray n { "-", "LFO 1", "LFO 2", "LFO 3", "Filter env", "Amp env", "Velocity", "Key", "Mod wheel", "Random", "Macro 1", "Macro 2", "Macro 3", "Macro 4", "Envelope 3" }; return n; }
-inline const juce::StringArray& modDests()   { static const juce::StringArray n { "-", "A position", "B position", "A pitch", "B pitch", "Pitch (all)", "Cutoff", "Resonance", "A level", "B level", "Sub level", "A warp", "B warp", "FM amount", "Cutoff 2" }; return n; }
+inline const juce::StringArray& modDests()   { static const juce::StringArray n { "-", "A position", "B position", "A pitch", "B pitch", "Pitch (all)", "Cutoff", "Resonance", "A level", "B level", "Sub level", "A warp", "B warp", "FM amount", "Cutoff 2", "C position", "C pitch", "C level", "C warp" }; return n; }
 inline const juce::StringArray& warpModes()  { static const juce::StringArray n { "Off", "Sync", "Bend +", "Bend -", "Mirror", "Quantize" }; return n; }
 
 inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
@@ -39,6 +39,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     };
     osc ("a", "A", 1.0f);
     osc ("b", "B", 0.0f);
+    osc ("c", "C", 0.0f);
 
     l.add (std::make_unique<APF> (PID { "fm", 1 }, "FM B to A", NR (0.f, 1.f), 0.f));
     l.add (std::make_unique<APF> (PID { "sub", 1 }, "Sub", NR (0.f, 1.f), 0.f));

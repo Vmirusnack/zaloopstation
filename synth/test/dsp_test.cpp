@@ -105,6 +105,20 @@ int main (int argc, char** argv)
           CHECK (finite (o) && late > early * 1.3, "envelope 3 sweeps the cutoff down then lets it recover"); }
     }
 
+    // 5c. oscillator C
+    {
+        ls::P base; base.a.level = 0; base.b.level = 0; base.c.table = 0; base.c.pos = 0.f;
+        ls::Synth s0; s0.prepare (48000); auto silent = renderNote (s0, base, 48, 0.4);
+        CHECK (rms (silent, 4800, 15000) < 1e-4, "oscillator C is off by default and silent when A and B are off");
+        ls::Synth s1; s1.prepare (48000); ls::P p = base; p.c.level = 1.f; auto o = renderNote (s1, p, 48, 0.4);
+        CHECK (finite (o) && rms (o, 4800, 15000) > 0.05, "oscillator C alone makes sound");
+        ls::Synth s2; s2.prepare (48000); ls::P q = base; q.c.level = 0.f; q.mod[0].src = 10; q.mod[0].dst = 17; q.mod[0].amt = 1.f; q.macro[0] = 1.f;
+        auto o2 = renderNote (s2, q, 48, 0.4); CHECK (finite (o2) && rms (o2, 4800, 15000) > 0.05, "macro to C level opens oscillator C");
+        ls::Synth s3; s3.prepare (48000); ls::P w = p; w.c.warpMode = 1; w.c.warp = 0.8f; auto o3 = renderNote (s3, w, 48, 0.4);
+        double d = 0; for (size_t i = 4800; i < o.size(); ++i) d += std::fabs ((double) o[i] - o3[i]);
+        CHECK (finite (o3) && d > 20.0, "oscillator C warp changes the sound");
+    }
+
     // 6. real files given on the command line
     for (int a = 1; a < argc; ++a)
     {

@@ -150,10 +150,11 @@ LoopSynthEditor::LoopSynthEditor (LoopSynthProcessor& p) : AudioProcessorEditor 
     };
     osc ("OSC A", "a_table", "a_pos", "a_oct", "a_fine", "a_level", "a_uni", "a_det", "a_spread");
     osc ("OSC B", "b_table", "b_pos", "b_oct", "b_fine", "b_level", "b_uni", "b_det", "b_spread");
+    osc ("OSC C", "c_table", "c_pos", "c_oct", "c_fine", "c_level", "c_uni", "c_det", "c_spread");
 
     { auto& s = newSection ("WARP / FM", 0);
-      addCombo (s, "a_warpm", "A warp"); addCombo (s, "b_warpm", "B warp");
-      addKnob (s, "a_warp", "A amount"); addKnob (s, "b_warp", "B amount"); addKnob (s, "fm", "FM B>A"); }
+      addCombo (s, "a_warpm", "A warp"); addCombo (s, "b_warpm", "B warp"); addCombo (s, "c_warpm", "C warp");
+      addKnob (s, "a_warp", "A amount"); addKnob (s, "b_warp", "B amount"); addKnob (s, "c_warp", "C amount"); addKnob (s, "fm", "FM B>A"); }
 
     { auto& s = newSection ("SUB / MIX", 0);
       addKnob (s, "sub", "Sub"); addKnob (s, "rnd", "Rand phase"); addKnob (s, "master", "Master"); }
@@ -225,7 +226,7 @@ LoopSynthEditor::LoopSynthEditor (LoopSynthProcessor& p) : AudioProcessorEditor 
     presetBox.onChange = [this] { proc.setCurrentProgram (presetBox.getSelectedId() - 1); };
     addAndMakeVisible (presetBox);
 
-    setSize (960, 800);
+    setSize (1120, 800);
     showPage (0);
     refreshNames();
 }
@@ -235,7 +236,7 @@ void LoopSynthEditor::refreshNames()
     for (auto& s : sections)
         if (s->tname != nullptr)
         {
-            const juce::String id = s->osc == 0 ? "a_table" : "b_table";
+            const juce::String id = s->osc == 0 ? "a_table" : s->osc == 1 ? "b_table" : "c_table";
             const int t = (int) *proc.apvts.getRawParameterValue (id);
             s->tname->setText (t >= ls::kSets ? (proc.wavetableName (t - ls::kSets).isEmpty() ? "(empty: press Load .wav)" : proc.wavetableName (t - ls::kSets)) : juce::String(), juce::dontSendNotification);
         }
@@ -262,7 +263,7 @@ void LoopSynthEditor::showPage (int pg)
 
 void LoopSynthEditor::loadTable (int osc)
 {
-    const juce::String tid = osc == 0 ? "a_table" : "b_table";
+    const juce::String tid = osc == 0 ? "a_table" : osc == 1 ? "b_table" : "c_table";
     int cur = (int) *proc.apvts.getRawParameterValue (tid) - ls::kSets, slot = cur;
     if (slot < 0)
     {
@@ -371,8 +372,10 @@ void LoopSynthEditor::resized()
     {
         // row 0: OSC A, OSC B (with the table pictures); row 1: sub, filter, filter env; row 2: amp env, play, distortion
         const int h0 = 330, h = (r.getHeight() - h0 - 16) / 2;
-        const int rowOf[8] = { 0, 0, 1, 1, 1, 2, 2, 2 };
-        const int colsOf[8] = { 2, 2, 1, 3, 2, 2, 2, 1 };
+        // OSC A, B, C | warp/FM, sub/mix, filter, filter 2 | filter env, amp env, play, distortion
+        constexpr int nSec = 11;
+        const int rowOf[nSec] = { 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2 };
+        const int colsOf[nSec] = { 2, 2, 2, 2, 1, 3, 2, 2, 2, 2, 1 };
         const int rowY[3] = { r.getY(), r.getY() + h0 + 8, r.getY() + h0 + h + 16 };
         const int rowH[3] = { h0, h, h };
         int usedW[3] = { 0, 0, 0 }, totalW[3] = { 0, 0, 0 };
@@ -383,7 +386,7 @@ void LoopSynthEditor::resized()
         {
             if (s->page != 0) continue;
             const int row = rowOf[idx];
-            const int w = (r.getWidth() - 8 * ((int) std::count (rowOf, rowOf + 8, row) - 1)) * colsOf[idx] / totalW[row];
+            const int w = (r.getWidth() - 8 * ((int) std::count (rowOf, rowOf + nSec, row) - 1)) * colsOf[idx] / totalW[row];
             s->area = { r.getX() + usedW[row], rowY[row], w, rowH[row] };
             usedW[row] += w + 8;
             layoutSection (*s);
@@ -397,7 +400,20 @@ void LoopSynthEditor::resized()
         for (auto& s : sections)
         {
             if (s->page != 1) continue;
-            if (s->title.startsWith ("LFO"))
+            if (s->title == "ENVELOPE 3" || s->title == "MACROS")
+            {
+                const bool env = s->title == "ENVELOPE 3";
+                const int hh = 130, ww = env ? (r.getWidth() - 8) / 2 : (r.getWidth() - 8) / 2;
+                s->area = { r.getX() + (env ? 0 : ww + 8), r.getY() + hl + 8, ww, hh };
+                auto inner = s->area.reduced (8, 0).withTrimmedTop (22).withTrimmedBottom (4);
+                const int n = (int) s->knobs.size(), cw = inner.getWidth() / juce::jmax (1, n);
+                for (int k = 0; k < n; ++k)
+                {
+                    auto cell = juce::Rectangle<int> (inner.getX() + k * cw, inner.getY(), cw, inner.getHeight());
+                    s->knobs[(size_t) k]->label.setBounds (cell.removeFromTop (14)); s->knobs[(size_t) k]->slider.setBounds (cell);
+                }
+            }
+            else if (s->title.startsWith ("LFO"))
             {
                 s->area = { x, r.getY(), w, hl }; x += w + 8;
                 auto inner = s->area.reduced (8, 0).withTrimmedTop (22).withTrimmedBottom (4);
@@ -409,7 +425,7 @@ void LoopSynthEditor::resized()
             }
             else
             {
-                s->area = { r.getX(), r.getY() + hl + 8, r.getWidth(), 8 * 34 + 58 };
+                s->area = { r.getX(), r.getY() + hl + 8 + 130 + 8, r.getWidth(), 8 * 34 + 58 };
                 auto rows = s->area.withTrimmedTop (42).reduced (12, 0);
                 for (auto& m : matrix)
                 {

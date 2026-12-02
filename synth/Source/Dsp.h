@@ -27,7 +27,7 @@ constexpr int kVoices = 16;
 constexpr int kNumLfo = 3;
 constexpr int kNumMod = 8;
 constexpr int kNumSrc = 15;       // 0 none, 1-3 LFO, 4 filter env, 5 amp env, 6 velocity, 7 key, 8 mod wheel, 9 random, 10-13 macro 1-4, 14 envelope 3
-constexpr int kNumDst = 15;       // 0 none, 1 A pos, 2 B pos, 3 A pitch, 4 B pitch, 5 pitch all, 6 cutoff, 7 resonance, 8 A level, 9 B level, 10 sub, 11 A warp, 12 B warp, 13 FM, 14 cutoff 2
+constexpr int kNumDst = 19;       // 0 none, 1 A pos, 2 B pos, 3 A pitch, 4 B pitch, 5 pitch all, 6 cutoff, 7 resonance, 8 A level, 9 B level, 10 sub, 11 A warp, 12 B warp, 13 FM, 14 cutoff 2, 15 C pos, 16 C pitch, 17 C level, 18 C warp
 constexpr double kDivBeats[8] = { 16, 8, 4, 2, 1, 0.5, 0.25, 0.125 };
 
 inline double pow2 (double x) { return std::exp2 (x); }
@@ -318,9 +318,11 @@ inline float readTable (const float* t, double ph)
 // warpMode: 0 off, 1 sync, 2 bend +, 3 bend -, 4 mirror, 5 quantize
 struct OscP { int table = 0; float pos = 0, fine = 0, level = 1, det = 0.2f, spread = 0.5f; int oct = 0, uni = 1; int warpMode = 0; float warp = 0; };
 
+inline OscP offOsc() { OscP o; o.level = 0; return o; }
+
 struct P
 {
-    OscP a, b;
+    OscP a, b, c = offOsc();
     float sub = 0, rndPhase = 0;
     int ftype = 0;
     float cut = 20000, res = 0, fdrive = 1, fenv = 0, fkey = 0;
@@ -405,7 +407,7 @@ struct Voice
     float vel = 1;
     double pitch = 60, pitchT = 60;
     uint64_t age = 0;
-    double phA[kMaxUni] = {}, phB[kMaxUni] = {}, phSub = 0;
+    double phA[kMaxUni] = {}, phB[kMaxUni] = {}, phC[kMaxUni] = {}, phSub = 0;
     double lfoPh[kNumLfo] = {};
     float lfoSh[kNumLfo] = {}, rnd = 0;
     Env amp, fenv, e3;
@@ -417,9 +419,9 @@ struct BlockCtx
     EnvC ea, ef, e3c;
     float macro[4] = {};
     double glideC = 1;
-    float ratio[2][kMaxUni];
-    float gl[2][kMaxUni], gr[2][kMaxUni];
-    float uniNorm[2];
+    float ratio[3][kMaxUni];
+    float gl[3][kMaxUni], gr[3][kMaxUni];
+    float uniNorm[3];
     double bendSemis = 0, modw = 0;
     double lfoInc[kNumLfo] = {};
     bool anyMod = false;
@@ -525,8 +527,8 @@ public:
             if (p.mod[m].src > 0 && p.mod[m].dst > 0 && std::fabs (p.mod[m].amt) > 0.0005f)
             { c.slotSrc[c.nSlots] = std::clamp (p.mod[m].src, 0, kNumSrc - 1); c.slotDst[c.nSlots] = std::clamp (p.mod[m].dst, 0, kNumDst - 1); c.slotAmt[c.nSlots] = p.mod[m].amt; ++c.nSlots; }
         c.anyMod = c.nSlots > 0;
-        const OscP* os[2] = { &p.a, &p.b };
-        for (int o = 0; o < 2; ++o)
+        const OscP* os[3] = { &p.a, &p.b, &p.c };
+        for (int o = 0; o < 3; ++o)
         {
             const int un = std::clamp (os[o]->uni, 1, kMaxUni);
             c.uniNorm[o] = (float) (1.0 / std::sqrt ((double) un));
@@ -591,7 +593,7 @@ private:
     {
         v.note = note; v.pitchT = note; if (! keepPitch) v.pitch = note;
         v.gate = true; v.sus = false; v.active = true; v.age = ++counter;
-        for (int j = 0; j < kMaxUni; ++j) { v.phA[j] = p.rndPhase * rand01(); v.phB[j] = p.rndPhase * rand01(); }
+        for (int j = 0; j < kMaxUni; ++j) { v.phA[j] = p.rndPhase * rand01(); v.phB[j] = p.rndPhase * rand01(); v.phC[j] = p.rndPhase * rand01(); }
         v.phSub = 0;
         for (int l = 0; l < kNumLfo; ++l) { v.lfoPh[l] = 0; v.lfoSh[l] = (float) (rand01() * 2.0 - 1.0); }
         v.rnd = (float) (rand01() * 2.0 - 1.0);
@@ -697,10 +699,13 @@ private:
                 bmono = 0.5f * (bl + br); bl *= lvB; br *= lvB;
             }
             if (lvA > 0.0001f) oscSum (p.a, 0, v.phA, fBase, std::clamp (p.a.pos + pos + md[1], 0.0f, 1.0f), lvA, (md[3] + md[5]) * 24.0, c, al, ar, wA, fmAmt * bmono);
+            float cl = 0, cr = 0;
+            const float lvC = std::clamp (p.c.level + md[17], 0.0f, 1.5f);
+            if (lvC > 0.0001f) oscSum (p.c, 2, v.phC, fBase, std::clamp (p.c.pos + pos + md[15], 0.0f, 1.0f), lvC, (md[16] + md[5]) * 24.0, c, cl, cr, std::clamp (p.c.warp + md[18], 0.0f, 1.0f));
             float sub = 0;
             const float subLv = std::clamp (p.sub + md[10], 0.0f, 1.5f);
             if (subLv > 0.0001f) { v.phSub += fBase * 0.5 / sr; v.phSub -= std::floor (v.phSub); sub = (float) std::sin (2.0 * kPi * v.phSub) * subLv; }
-            float sl = (al + bl + sub) * 0.7f, sr2 = (ar + br + sub) * 0.7f;
+            float sl = (al + bl + cl + sub) * 0.7f, sr2 = (ar + br + cr + sub) * 0.7f;
 
             const double octs = p.fenv * fe * 7.0 + p.fkey * (v.pitch - 60.0) / 12.0 + c.modw * 2.0 + md[6] * 5.0;
             const double fc = std::clamp ((double) cutA[(size_t) i] * pow2 (octs), 20.0, nyq);
