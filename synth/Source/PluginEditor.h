@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
+#include "Views.h"
 
 // 3D-style picture of a wavetable: every frame is one line, the current position is highlighted.
 // Dragging across it moves the Position parameter.
@@ -13,6 +14,7 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    juce::Colour accent { 0xffb28cff };
 
 private:
     void timerCallback() override;
@@ -30,6 +32,7 @@ class LfoDraw : public juce::Component, private juce::Timer
 public:
     LfoDraw (LoopSynthProcessor&, int lfoIndex);
     ~LfoDraw() override { stopTimer(); }
+    juce::Colour accent { 0xffb28cff };
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent& e) override { draw (e); }
     void mouseDrag (const juce::MouseEvent& e) override { draw (e); }
@@ -47,7 +50,7 @@ class LoopSynthEditor : public juce::AudioProcessorEditor
 {
 public:
     explicit LoopSynthEditor (LoopSynthProcessor&);
-    ~LoopSynthEditor() override = default;
+    ~LoopSynthEditor() override { setLookAndFeel (nullptr); }
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -78,6 +81,8 @@ private:
         std::vector<Toggle*> toggles;
         WtView* view = nullptr;
         LfoDraw* lfoView = nullptr;
+        cx::Pic* extra = nullptr;   // filter curve or envelope picture
+        int accentIdx = 4;
         juce::TextButton* load = nullptr;
         juce::Label* tname = nullptr;
         int osc = 0, fx = -1;
@@ -93,6 +98,8 @@ private:
     void loadTable (int osc);
     void refreshNames();
     void refreshFx();
+    void applyTheme();
+    void addExtra (Section&, std::unique_ptr<cx::Pic>);
 
     LoopSynthProcessor& proc;
     std::vector<std::unique_ptr<Knob>> knobs;
@@ -100,6 +107,10 @@ private:
     std::vector<std::unique_ptr<Toggle>> toggles;
     std::vector<std::unique_ptr<WtView>> views;
     std::vector<std::unique_ptr<LfoDraw>> lfoViews;
+    std::vector<std::unique_ptr<cx::Pic>> pics;
+    cx::Look look;
+    int theme = 0;
+    juce::TextButton themeBtn { "Neon" };
     std::vector<std::unique_ptr<juce::TextButton>> buttons;
     std::vector<std::unique_ptr<juce::Label>> labels;
     std::vector<std::unique_ptr<Section>> sections;

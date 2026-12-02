@@ -30,7 +30,7 @@ void LfoDraw::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xff12131a)); g.fillRoundedRectangle (b, 4.0f);
     g.setColour (juce::Colours::white.withAlpha (0.12f)); g.drawLine (b.getX(), b.getCentreY(), b.getRight(), b.getCentreY());
     const float w = b.getWidth() / ls::kLfoPts;
-    const auto col = juce::Colour (0xffb28cff).withAlpha (custom ? 1.0f : 0.25f);
+    const auto col = accent.withAlpha (custom ? 1.0f : 0.25f);
     juce::Path line;
     for (int k = 0; k < ls::kLfoPts; ++k)
     {
@@ -91,7 +91,7 @@ void WtView::paint (juce::Graphics& g)
         const int f = shown == 1 ? 0 : (int) std::lround (k * (nf - 1) / (double) (shown - 1));
         const float d = nf > 1 ? f / (float) (nf - 1) : 0.0f;
         const float near = std::fabs ((float) f - cur);
-        g.setColour (juce::Colour (0xff6c5aa8).withAlpha (near < 0.5f ? 0.0f : 0.20f + 0.35f * (1.0f - d)));
+        g.setColour (accent.darker (0.5f).withAlpha (near < 0.5f ? 0.0f : 0.20f + 0.35f * (1.0f - d)));
         g.strokePath (framePath (f, d), juce::PathStrokeType (1.0f));
     }
     const int fa = (int) std::floor (cur), fb = juce::jmin (nf - 1, fa + 1);
@@ -101,7 +101,7 @@ void WtView::paint (juce::Graphics& g)
         const int f = pass == 0 ? fa : fb;
         if (pass == 1 && (fb == fa || fr < 0.02f)) break;
         const float d = nf > 1 ? f / (float) (nf - 1) : 0.0f;
-        g.setColour (juce::Colour (0xffe6d8ff).withAlpha (pass == 0 ? 1.0f - fr * 0.7f : 0.3f + fr * 0.7f));
+        g.setColour (accent.brighter (0.7f).withAlpha (pass == 0 ? 1.0f - fr * 0.7f : 0.3f + fr * 0.7f));
         g.strokePath (framePath (f, d), juce::PathStrokeType (pass == 0 ? 2.0f : 1.6f));
     }
     g.setColour (juce::Colours::white.withAlpha (0.55f));
@@ -168,8 +168,15 @@ LoopSynthEditor::Toggle* LoopSynthEditor::addToggle (Section& s, const juce::Str
     return raw;
 }
 
+void LoopSynthEditor::addExtra (Section& s, std::unique_ptr<cx::Pic> p)
+{
+    addAndMakeVisible (*p); s.extra = p.get(); pics.push_back (std::move (p));
+}
+
 LoopSynthEditor::LoopSynthEditor (LoopSynthProcessor& p) : AudioProcessorEditor (&p), proc (p)
 {
+    setLookAndFeel (&look);
+    theme = (int) proc.apvts.state.getProperty ("cxTheme", 0) == 1 ? 1 : 0;
     auto newSection = [&] (const char* name, int pg) -> Section&
     {
         sections.push_back (std::make_unique<Section>()); auto& s = *sections.back(); s.title = name; s.page = pg; return s;
@@ -208,22 +215,26 @@ LoopSynthEditor::LoopSynthEditor (LoopSynthProcessor& p) : AudioProcessorEditor 
 
     { auto& s = newSection ("FILTER", 0);
       addCombo (s, "ftype", "Type");
-      addKnob (s, "cut", "Cutoff"); addKnob (s, "res", "Resonance"); addKnob (s, "fdrive", "Drive");
-      addKnob (s, "fenv", "Env amount"); addKnob (s, "fkey", "Key track"); addKnob (s, "poslenv", "Pos by env"); }
+      addExtra (s, std::make_unique<cx::FilterView> (proc.apvts, "ftype", "cut", "res", false));
+      addKnob (s, "cut", "Cutoff"); addKnob (s, "res", "Resonance"); addKnob (s, "fdrive", "Drive"); addKnob (s, "fenv", "Env amount"); }
 
     { auto& s = newSection ("FILTER 2 (SERIES)", 0);
       addCombo (s, "f2type", "Type");
+      addExtra (s, std::make_unique<cx::FilterView> (proc.apvts, "f2type", "f2cut", "f2res", true));
       addKnob (s, "f2cut", "Cutoff"); addKnob (s, "f2res", "Resonance"); }
 
     { auto& s = newSection ("FILTER ENVELOPE", 0);
+      addExtra (s, std::make_unique<cx::EnvView> (proc.apvts, "fa", "fd", "fs", "fr"));
       addKnob (s, "fa", "Attack"); addKnob (s, "fd", "Decay"); addKnob (s, "fs", "Sustain"); addKnob (s, "fr", "Release"); }
 
     { auto& s = newSection ("AMP ENVELOPE", 0);
+      addExtra (s, std::make_unique<cx::EnvView> (proc.apvts, "aa", "ad", "as", "ar"));
       addKnob (s, "aa", "Attack"); addKnob (s, "ad", "Decay"); addKnob (s, "as", "Sustain"); addKnob (s, "ar", "Release"); }
 
     { auto& s = newSection ("PLAY", 0);
       addToggle (s, "mono", "Mono");
-      addKnob (s, "glide", "Glide"); addKnob (s, "bend", "Bend range"); addKnob (s, "vel", "Velocity"); }
+      addKnob (s, "glide", "Glide"); addKnob (s, "bend", "Bend range"); addKnob (s, "vel", "Velocity");
+      addKnob (s, "fkey", "Filter key"); addKnob (s, "poslenv", "Pos by env"); }
 
     { auto& s = newSection ("DISTORTION", 0);
       addCombo (s, "dtype", "Type");
@@ -241,6 +252,7 @@ LoopSynthEditor::LoopSynthEditor (LoopSynthProcessor& p) : AudioProcessorEditor 
         auto lv = std::make_unique<LfoDraw> (proc, i - 1); addAndMakeVisible (*lv); s.lfoView = lv.get(); lfoViews.push_back (std::move (lv));
     }
     { auto& s = newSection ("ENVELOPE 3", 1);
+      addExtra (s, std::make_unique<cx::EnvView> (proc.apvts, "e3a", "e3d", "e3s", "e3r"));
       addKnob (s, "e3a", "Attack"); addKnob (s, "e3d", "Decay"); addKnob (s, "e3s", "Sustain"); addKnob (s, "e3r", "Release"); }
     { auto& s = newSection ("MACROS", 1);
       addKnob (s, "mac1", "Macro 1"); addKnob (s, "mac2", "Macro 2"); addKnob (s, "mac3", "Macro 3"); addKnob (s, "mac4", "Macro 4"); }
@@ -285,7 +297,14 @@ LoopSynthEditor::LoopSynthEditor (LoopSynthProcessor& p) : AudioProcessorEditor 
     presetBox.onChange = [this] { proc.setCurrentProgram (presetBox.getSelectedId() - 1); };
     addAndMakeVisible (presetBox);
 
+    themeBtn.onClick = [this]
+    {
+        theme = 1 - theme; proc.apvts.state.setProperty ("cxTheme", theme, nullptr); applyTheme();
+    };
+    addAndMakeVisible (themeBtn);
+
     setSize (1120, 800);
+    applyTheme();
     showPage (0);
     refreshNames();
 }
@@ -304,9 +323,11 @@ void LoopSynthEditor::refreshNames()
 void LoopSynthEditor::showPage (int pg)
 {
     page = pg;
-    tabSound.setColour (juce::TextButton::buttonColourId, pg == 0 ? juce::Colour (0xff5a46a8) : juce::Colour (0xff2a2d3c));
-    tabMod.setColour (juce::TextButton::buttonColourId, pg == 1 ? juce::Colour (0xff5a46a8) : juce::Colour (0xff2a2d3c));
-    tabFx.setColour (juce::TextButton::buttonColourId, pg == 2 ? juce::Colour (0xff5a46a8) : juce::Colour (0xff2a2d3c));
+    const auto& pal = cx::palette (theme);
+    const juce::Colour on0 = pal.accent[4].darker (0.6f), off0 = pal.card;
+    tabSound.setColour (juce::TextButton::buttonColourId, pg == 0 ? on0 : off0);
+    tabMod.setColour (juce::TextButton::buttonColourId, pg == 1 ? on0 : off0);
+    tabFx.setColour (juce::TextButton::buttonColourId, pg == 2 ? on0 : off0);
     for (auto& s : sections)
     {
         const bool on = s->page == pg;
@@ -315,12 +336,45 @@ void LoopSynthEditor::showPage (int pg)
         for (auto* t : s->toggles) t->button.setVisible (on);
         if (s->view) s->view->setVisible (on);
         if (s->lfoView) s->lfoView->setVisible (on);
+        if (s->extra) s->extra->setVisible (on);
         if (s->load) s->load->setVisible (on);
         if (s->tname) s->tname->setVisible (on);
     }
     for (auto& m : matrix) { m.src->box.setVisible (pg == 1); m.dst->box.setVisible (pg == 1); m.amt->slider.setVisible (pg == 1); m.src->label.setVisible (false); m.dst->label.setVisible (false); m.amt->label.setVisible (false); }
     refreshFx();
     resized(); repaint();
+}
+
+// colours of the whole editor follow the theme (Neon / Cyan); every section has its own accent colour
+void LoopSynthEditor::applyTheme()
+{
+    const auto& pal = cx::palette (theme);
+    themeBtn.setButtonText (theme == 0 ? "Neon" : "Cyan");
+    title.setColour (juce::Label::textColourId, pal.accent[0]);
+    for (auto& s : sections)
+    {
+        s->accentIdx = s->fx >= 0 ? (s->fx == 0 ? 0 : s->fx == 1 ? 1 : s->fx == 2 ? 4 : 3) : cx::accentFor (s->title);
+        const auto col = pal.accent[s->accentIdx];
+        for (auto* k : s->knobs) { k->slider.setColour (juce::Slider::rotarySliderFillColourId, col); k->slider.setColour (juce::Slider::thumbColourId, col); k->label.setColour (juce::Label::textColourId, pal.text); }
+        for (auto* c : s->combos) { c->box.setColour (juce::ComboBox::outlineColourId, col.withAlpha (0.55f)); c->label.setColour (juce::Label::textColourId, pal.dim); }
+        for (auto* t : s->toggles) t->button.setColour (juce::ToggleButton::tickColourId, col);
+        if (s->view) s->view->accent = col;
+        if (s->lfoView) s->lfoView->accent = col;
+        if (s->extra) s->extra->accent = col;
+        if (s->view) s->view->repaint();
+        if (s->lfoView) s->lfoView->repaint();
+        if (s->extra) s->extra->repaint();
+    }
+    for (auto& m : matrix)
+    {
+        m.src->box.setColour (juce::ComboBox::outlineColourId, pal.accent[3].withAlpha (0.55f));
+        m.dst->box.setColour (juce::ComboBox::outlineColourId, pal.accent[3].withAlpha (0.55f));
+        m.amt->slider.setColour (juce::Slider::rotarySliderFillColourId, pal.accent[3]);
+    }
+    presetBox.setColour (juce::ComboBox::outlineColourId, pal.accent[0].withAlpha (0.6f));
+    themeBtn.setColour (juce::TextButton::buttonColourId, pal.card);
+    for (auto* b : { &tabSound, &tabMod, &tabFx }) b->setColour (juce::TextButton::buttonColourId, pal.card);
+    repaint();
 }
 
 // the four knobs of an FX slot are named, ranged and shown per effect type
@@ -380,15 +434,23 @@ void LoopSynthEditor::loadTable (int osc)
 
 void LoopSynthEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (0xff14161d));
+    const auto& pal = cx::palette (theme);
+    g.fillAll (pal.bg);
     for (auto& s : sections)
     {
         if (s->page != page) continue;
-        g.setColour (juce::Colour (0xff1d2030));
-        g.fillRoundedRectangle (s->area.toFloat(), 8.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.55f));
-        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-        g.drawText (s->title, s->area.withHeight (20).withTrimmedLeft (10), juce::Justification::centredLeft);
+        const auto col = pal.accent[s->accentIdx];
+        g.setColour (pal.card);
+        g.fillRoundedRectangle (s->area.toFloat(), 10.0f);
+        g.setColour (col.withAlpha (0.28f));
+        g.drawRoundedRectangle (s->area.toFloat().reduced (0.5f), 10.0f, 1.0f);
+        juce::Path tri; const float tx = (float) s->area.getX() + 12.0f, ty = (float) s->area.getY() + 9.0f;
+        tri.addTriangle (tx, ty, tx + 9.0f, ty, tx + 4.5f, ty + 7.0f);
+        g.setColour (col.withAlpha (0.35f)); g.fillPath (tri, juce::AffineTransform::scale (1.5f, 1.5f, tx + 4.5f, ty + 3.5f));
+        g.setColour (col); g.fillPath (tri);
+        g.setColour (pal.text);
+        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.drawText (s->title, s->area.withHeight (22).withTrimmedLeft (28), juce::Justification::centredLeft);
     }
     if (page == 1)
     {
@@ -412,13 +474,25 @@ void LoopSynthEditor::resized()
     tabSound.setBounds (top.removeFromLeft (90).reduced (0, 4)); top.removeFromLeft (4);
     tabMod.setBounds (top.removeFromLeft (130).reduced (0, 4)); top.removeFromLeft (4);
     tabFx.setBounds (top.removeFromLeft (70).reduced (0, 4));
+    themeBtn.setBounds (top.removeFromRight (70).reduced (0, 4)); top.removeFromRight (6);
     presetBox.setBounds (top.removeFromRight (240).reduced (0, 4));
     r.removeFromTop (6);
 
     auto layoutSection = [&] (Section& s)
     {
         auto inner = s.area.reduced (8, 0).withTrimmedTop (22).withTrimmedBottom (4);
-        if (s.view != nullptr)
+        if (s.extra != nullptr)
+        {
+            for (auto* c : s.combos)
+            {
+                auto line = inner.removeFromTop (22);
+                c->label.setBounds (line.removeFromLeft (38)); c->box.setBounds (line);
+                inner.removeFromTop (4);
+            }
+            s.extra->setBounds (inner.removeFromTop (juce::jlimit (40, 84, inner.getHeight() - 96)));
+            inner.removeFromTop (4);
+        }
+        else if (s.view != nullptr)
         {
             auto line = inner.removeFromTop (22);
             s.load->setBounds (line.removeFromRight (84));
@@ -459,7 +533,7 @@ void LoopSynthEditor::resized()
     if (page == 0)
     {
         // row 0: OSC A, OSC B (with the table pictures); row 1: sub, filter, filter env; row 2: amp env, play, distortion
-        const int h0 = 330, h = (r.getHeight() - h0 - 16) / 2;
+        const int h0 = 300, h = (r.getHeight() - h0 - 16) / 2;
         // OSC A, B, C | warp/FM, noise, sub/mix, filter, filter 2 | filter env, amp env, play, distortion
         constexpr int nSec = 12;
         const int rowOf[nSec] = { 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2 };
@@ -502,9 +576,10 @@ void LoopSynthEditor::resized()
             if (s->title == "ENVELOPE 3" || s->title == "MACROS")
             {
                 const bool env = s->title == "ENVELOPE 3";
-                const int hh = 130, ww = env ? (r.getWidth() - 8) / 2 : (r.getWidth() - 8) / 2;
+                const int hh = 176, ww = env ? (r.getWidth() - 8) / 2 : (r.getWidth() - 8) / 2;
                 s->area = { r.getX() + (env ? 0 : ww + 8), r.getY() + hl + 8, ww, hh };
                 auto inner = s->area.reduced (8, 0).withTrimmedTop (22).withTrimmedBottom (4);
+                if (s->extra != nullptr) { s->extra->setBounds (inner.removeFromTop (70)); inner.removeFromTop (4); }
                 const int n = (int) s->knobs.size(), cw = inner.getWidth() / juce::jmax (1, n);
                 for (int k = 0; k < n; ++k)
                 {
@@ -525,7 +600,7 @@ void LoopSynthEditor::resized()
             }
             else
             {
-                s->area = { r.getX(), r.getY() + hl + 8 + 130 + 8, r.getWidth(), 8 * 34 + 58 };
+                s->area = { r.getX(), r.getY() + hl + 8 + 176 + 8, r.getWidth(), 8 * 34 + 58 };
                 auto rows = s->area.withTrimmedTop (42).reduced (12, 0);
                 for (auto& m : matrix)
                 {
