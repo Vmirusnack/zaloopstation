@@ -150,6 +150,34 @@ int main (int argc, char** argv)
         std::printf ("      drawn %.2f flat %.2f\n", mx / mn, mx2 / mn2); CHECK (finite (o2) && mx / mn > 1.3 * (mx2 / mn2), "a flat drawn shape moves the sound much less than a drawn square");
     }
 
+    // 5f. sub shapes and noise
+    {
+        ls::P base; base.a.level = 0; base.b.level = 0; base.c.level = 0;
+        auto run = [&] (ls::P q, int note = 48) { ls::Synth s; s.prepare (48000); return renderNote (s, q, note, 0.5); };
+        ls::P ps = base; ps.sub = 1.f; auto sine = run (ps);
+        CHECK (finite (sine) && rms (sine, 4800, 20000) > 0.05, "sub oscillator alone makes sound");
+        bool allOk = true, differ = true;
+        for (int sh = 0; sh < 4; ++sh) { ls::P q = ps; q.subShape = sh; auto o = run (q); if (! finite (o) || rms (o, 4800, 20000) < 0.05) allOk = false;
+            if (sh > 0) { double d = 0; for (size_t i = 4800; i < 20000; ++i) d += std::fabs ((double) o[i] - sine[i]); if (d < 100.0) differ = false; } }
+        CHECK (allOk && differ, "sub shapes (triangle, saw, square) render and differ from the sine");
+        ls::P q2 = ps; q2.subOct = 1; auto o2 = run (q2);
+        auto zc = [] (const std::vector<float>& v) { int n = 0; for (size_t i = 5000; i + 1 < 20000; ++i) if (v[i] <= 0 && v[i + 1] > 0) ++n; return n; };
+        CHECK (zc (o2) * 1.6 < zc (sine), "sub octave -2 runs an octave lower than -1");
+        ls::P pn = base; pn.noise = 1.f;
+        double rw = 0, rp = 0, rb = 0; double bw = 0, bp = 0, bb = 0;
+        for (int t = 0; t < 3; ++t) { ls::P q = pn; q.noiseType = t; auto o = run (q); CHECK (finite (o) && rms (o, 4800, 20000) > 0.02, "noise type renders audible, finite sound");
+            (t == 0 ? rw : t == 1 ? rp : rb) = rms (o, 4800, 20000); (t == 0 ? bw : t == 1 ? bp : bb) = bright (o, 4800, 20000); }
+        CHECK (bw > bp && bp > bb, "white noise is brighter than pink, pink brighter than brown");
+        ls::P pt = pn; pt.noiseTone = 400.f; auto dark = run (pt), open = run (pn);
+        CHECK (bright (dark, 4800, 20000) < bright (open, 4800, 20000) * 0.5, "noise tone closes the noise");
+        ls::P pm = pn; pm.noiseWidth = 0.f; ls::Synth sm; sm.prepare (48000); std::vector<float> L (4800), R (4800); sm.noteOn (48, 1.f, pm); sm.render (L.data(), R.data(), 4800, pm);
+        double dm = 0; for (size_t i = 100; i < 4800; ++i) dm += std::fabs ((double) L[i] - R[i]);
+        ls::P pw = pn; ls::Synth sw; sw.prepare (48000); sw.noteOn (48, 1.f, pw); sw.render (L.data(), R.data(), 4800, pw); double dw = 0; for (size_t i = 100; i < 4800; ++i) dw += std::fabs ((double) L[i] - R[i]);
+        CHECK (dm < 1e-3 && dw > 1.0, "noise width 0 is mono, width 1 is stereo");
+        ls::P pk = base; pk.mod[0].src = 10; pk.mod[0].dst = 19; pk.mod[0].amt = 1.f; pk.macro[0] = 1.f; auto om = run (pk);
+        CHECK (finite (om) && rms (om, 4800, 20000) > 0.02, "a macro routed to noise level opens the noise");
+    }
+
     // 6. real files given on the command line
     for (int a = 1; a < argc; ++a)
     {

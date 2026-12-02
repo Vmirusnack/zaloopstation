@@ -29,7 +29,7 @@ constexpr int kNumLfo = 3;
 constexpr int kNumMod = 8;
 constexpr int kLfoPts = 16;         // points of the drawn ("Custom") LFO shape, values -1..1, linear between them, wraps around
 constexpr int kNumSrc = 15;       // 0 none, 1-3 LFO, 4 filter env, 5 amp env, 6 velocity, 7 key, 8 mod wheel, 9 random, 10-13 macro 1-4, 14 envelope 3
-constexpr int kNumDst = 19;       // 0 none, 1 A pos, 2 B pos, 3 A pitch, 4 B pitch, 5 pitch all, 6 cutoff, 7 resonance, 8 A level, 9 B level, 10 sub, 11 A warp, 12 B warp, 13 FM, 14 cutoff 2, 15 C pos, 16 C pitch, 17 C level, 18 C warp
+constexpr int kNumDst = 20;       // 0 none, 1 A pos, 2 B pos, 3 A pitch, 4 B pitch, 5 pitch all, 6 cutoff, 7 resonance, 8 A level, 9 B level, 10 sub, 11 A warp, 12 B warp, 13 FM, 14 cutoff 2, 15 C pos, 16 C pitch, 17 C level, 18 C warp, 19 noise level
 constexpr double kDivBeats[8] = { 16, 8, 4, 2, 1, 0.5, 0.25, 0.125 };
 
 inline double pow2 (double x) { return std::exp2 (x); }
@@ -326,6 +326,8 @@ struct P
 {
     OscP a, b, c = offOsc();
     float sub = 0, rndPhase = 0;
+    int subShape = 0, subOct = 0;                   // sub oscillator: 0 sine, 1 triangle, 2 saw, 3 square; octave 0 = one below, 1 = two below
+    float noise = 0, noiseTone = 20000.f, noiseWidth = 1.f; int noiseType = 0;   // noise generator: 0 white, 1 pink, 2 brown; tone = low-pass cutoff
     int ftype = 0;
     float cut = 20000, res = 0, fdrive = 1, fenv = 0, fkey = 0;
     float fa = 0.005f, fd = 0.3f, fs = 0.5f, fr = 0.2f;
@@ -411,6 +413,7 @@ struct Voice
     double pitch = 60, pitchT = 60;
     uint64_t age = 0;
     double phA[kMaxUni] = {}, phB[kMaxUni] = {}, phC[kMaxUni] = {}, phSub = 0;
+    double pk[2][7] = {}, brown[2] = {}, nlp[2] = {};   // noise: pink filter state, brown integrator, tone low-pass
     double lfoPh[kNumLfo] = {};
     float lfoSh[kNumLfo] = {}, rnd = 0;
     Env amp, fenv, e3;
@@ -425,6 +428,7 @@ struct BlockCtx
     float ratio[3][kMaxUni];
     float gl[3][kMaxUni], gr[3][kMaxUni];
     float uniNorm[3];
+    double noiseA = 1;
     double bendSemis = 0, modw = 0;
     double lfoInc[kNumLfo] = {};
     bool anyMod = false;
@@ -531,6 +535,7 @@ public:
             if (p.mod[m].src > 0 && p.mod[m].dst > 0 && std::fabs (p.mod[m].amt) > 0.0005f)
             { c.slotSrc[c.nSlots] = std::clamp (p.mod[m].src, 0, kNumSrc - 1); c.slotDst[c.nSlots] = std::clamp (p.mod[m].dst, 0, kNumDst - 1); c.slotAmt[c.nSlots] = p.mod[m].amt; ++c.nSlots; }
         c.anyMod = c.nSlots > 0;
+        c.noiseA = 1.0 - std::exp (-2.0 * kPi * std::clamp ((double) p.noiseTone, 40.0, 20000.0) / sr);
         const OscP* os[3] = { &p.a, &p.b, &p.c };
         for (int o = 0; o < 3; ++o)
         {
@@ -600,7 +605,7 @@ private:
         v.note = note; v.pitchT = note; if (! keepPitch) v.pitch = note;
         v.gate = true; v.sus = false; v.active = true; v.age = ++counter;
         for (int j = 0; j < kMaxUni; ++j) { v.phA[j] = p.rndPhase * rand01(); v.phB[j] = p.rndPhase * rand01(); v.phC[j] = p.rndPhase * rand01(); }
-        v.phSub = 0;
+        v.phSub = 0; for (auto& a : v.pk) for (double& x : a) x = 0; v.brown[0] = v.brown[1] = v.nlp[0] = v.nlp[1] = 0;
         for (int l = 0; l < kNumLfo; ++l) { v.lfoPh[l] = 0; v.lfoSh[l] = (float) (rand01() * 2.0 - 1.0); }
         v.rnd = (float) (rand01() * 2.0 - 1.0);
         v.amp.on(); v.fenv.on(); v.e3 = Env(); v.e3.on();
@@ -711,8 +716,43 @@ private:
             if (lvC > 0.0001f) oscSum (p.c, 2, v.phC, fBase, std::clamp (p.c.pos + pos + md[15], 0.0f, 1.0f), lvC, (md[16] + md[5]) * 24.0, c, cl, cr, std::clamp (p.c.warp + md[18], 0.0f, 1.0f));
             float sub = 0;
             const float subLv = std::clamp (p.sub + md[10], 0.0f, 1.5f);
-            if (subLv > 0.0001f) { v.phSub += fBase * 0.5 / sr; v.phSub -= std::floor (v.phSub); sub = (float) std::sin (2.0 * kPi * v.phSub) * subLv; }
-            float sl = (al + bl + cl + sub) * 0.7f, sr2 = (ar + br + cr + sub) * 0.7f;
+            if (subLv > 0.0001f)
+            {
+                v.phSub += fBase * (p.subOct ? 0.25 : 0.5) / sr; v.phSub -= std::floor (v.phSub);
+                const double ph = v.phSub;
+                switch (p.subShape)
+                {
+                    case 1: sub = (float) (ph < 0.5 ? 4.0 * ph - 1.0 : 3.0 - 4.0 * ph); break;
+                    case 2: sub = (float) (2.0 * ph - 1.0) * 0.8f; break;
+                    case 3: sub = ph < 0.5 ? 0.7f : -0.7f; break;
+                    default: sub = (float) std::sin (2.0 * kPi * ph);
+                }
+                sub *= subLv;
+            }
+            float nl = 0, nr = 0;
+            const float nLv = std::clamp (p.noise + md[19], 0.0f, 1.5f);
+            if (nLv > 0.0001f)
+            {
+                const float wd = std::clamp (p.noiseWidth, 0.0f, 1.0f);
+                const double w0 = rand01() * 2.0 - 1.0, w1 = rand01() * 2.0 - 1.0, wc[2] = { w0, w0 + (w1 - w0) * wd };   // width 0 = the same noise left and right
+                double o[2];
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    const double w = wc[ch];
+                    if (p.noiseType == 1)
+                    {
+                        double* b = v.pk[ch];
+                        b[0] = 0.99886 * b[0] + w * 0.0555179; b[1] = 0.99332 * b[1] + w * 0.0750759; b[2] = 0.96900 * b[2] + w * 0.1538520;
+                        b[3] = 0.86650 * b[3] + w * 0.3104856; b[4] = 0.55000 * b[4] + w * 0.5329522; b[5] = -0.7616 * b[5] - w * 0.0168980;
+                        o[ch] = (b[0] + b[1] + b[2] + b[3] + b[4] + b[5] + b[6] + w * 0.5362) * 0.22; b[6] = w * 0.115926;
+                    }
+                    else if (p.noiseType == 2) { v.brown[ch] = (v.brown[ch] + 0.02 * w) / 1.02; o[ch] = v.brown[ch] * 7.0; }
+                    else o[ch] = w * 0.6;
+                    v.nlp[ch] += (o[ch] - v.nlp[ch]) * c.noiseA; o[ch] = v.nlp[ch];
+                }
+                nl = (float) o[0] * nLv; nr = (float) o[1] * nLv;
+            }
+            float sl = (al + bl + cl + sub + nl) * 0.7f, sr2 = (ar + br + cr + sub + nr) * 0.7f;
 
             const double octs = p.fenv * fe * 7.0 + p.fkey * (v.pitch - 60.0) / 12.0 + c.modw * 2.0 + md[6] * 5.0;
             const double fc = std::clamp ((double) cutA[(size_t) i] * pow2 (octs), 20.0, nyq);

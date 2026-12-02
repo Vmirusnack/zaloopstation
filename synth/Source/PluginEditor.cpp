@@ -198,7 +198,12 @@ LoopSynthEditor::LoopSynthEditor (LoopSynthProcessor& p) : AudioProcessorEditor 
       addCombo (s, "a_warpm", "A warp"); addCombo (s, "b_warpm", "B warp"); addCombo (s, "c_warpm", "C warp");
       addKnob (s, "a_warp", "A amount"); addKnob (s, "b_warp", "B amount"); addKnob (s, "c_warp", "C amount"); addKnob (s, "fm", "FM B>A"); }
 
+    { auto& s = newSection ("NOISE", 0);
+      addCombo (s, "ntype", "Type");
+      addKnob (s, "noise", "Level"); addKnob (s, "ntone", "Tone"); addKnob (s, "nwidth", "Width"); }
+
     { auto& s = newSection ("SUB / MIX", 0);
+      addCombo (s, "subshape", "Shape"); addCombo (s, "suboct", "Oct");
       addKnob (s, "sub", "Sub"); addKnob (s, "rnd", "Rand phase"); addKnob (s, "master", "Master"); }
 
     { auto& s = newSection ("FILTER", 0);
@@ -455,10 +460,10 @@ void LoopSynthEditor::resized()
     {
         // row 0: OSC A, OSC B (with the table pictures); row 1: sub, filter, filter env; row 2: amp env, play, distortion
         const int h0 = 330, h = (r.getHeight() - h0 - 16) / 2;
-        // OSC A, B, C | warp/FM, sub/mix, filter, filter 2 | filter env, amp env, play, distortion
-        constexpr int nSec = 11;
-        const int rowOf[nSec] = { 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2 };
-        const int colsOf[nSec] = { 2, 2, 2, 2, 1, 3, 2, 2, 2, 2, 1 };
+        // OSC A, B, C | warp/FM, noise, sub/mix, filter, filter 2 | filter env, amp env, play, distortion
+        constexpr int nSec = 12;
+        const int rowOf[nSec] = { 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2 };
+        const int colsOf[nSec] = { 2, 2, 2, 2, 1, 1, 3, 2, 2, 2, 2, 1 };
         const int rowY[3] = { r.getY(), r.getY() + h0 + 8, r.getY() + h0 + h + 16 };
         const int rowH[3] = { h0, h, h };
         int usedW[3] = { 0, 0, 0 }, totalW[3] = { 0, 0, 0 };

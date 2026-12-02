@@ -67,6 +67,8 @@ void LoopSynthProcessor::readParams (ls::P& p) const
     p.e3a = get ("e3a"); p.e3d = get ("e3d"); p.e3s = get ("e3s"); p.e3r = get ("e3r");
     p.macro[0] = get ("mac1"); p.macro[1] = get ("mac2"); p.macro[2] = get ("mac3"); p.macro[3] = get ("mac4");
     p.sub = get ("sub"); p.rndPhase = get ("rnd");
+    p.subShape = (int) get ("subshape"); p.subOct = (int) get ("suboct");
+    p.noise = get ("noise"); p.noiseType = (int) get ("ntype"); p.noiseTone = get ("ntone"); p.noiseWidth = get ("nwidth");
     p.ftype = (int) get ("ftype"); p.cut = get ("cut"); p.res = get ("res"); p.fdrive = get ("fdrive"); p.fenv = get ("fenv"); p.fkey = get ("fkey");
     p.fa = get ("fa"); p.fd = get ("fd"); p.fs = get ("fs"); p.fr = get ("fr");
     p.aa = get ("aa"); p.ad = get ("ad"); p.as = get ("as"); p.ar = get ("ar");

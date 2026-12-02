@@ -68,6 +68,8 @@ inline bool setSynthParam (ls::P& p, const std::string& id, float v)
     if (id == "fm") p.fm = v; else if (id == "f2type") p.f2type = (int) v; else if (id == "f2cut") p.f2cut = v; else if (id == "f2res") p.f2res = v;
     else if (id == "e3a") p.e3a = v; else if (id == "e3d") p.e3d = v; else if (id == "e3s") p.e3s = v; else if (id == "e3r") p.e3r = v;
     else if (id.size() == 4 && id.compare (0, 3, "mac") == 0 && id[3] >= '1' && id[3] <= '4') p.macro[id[3] - '1'] = v;
+    else if (id == "subshape") p.subShape = (int) v; else if (id == "suboct") p.subOct = (int) v;
+    else if (id == "noise") p.noise = v; else if (id == "ntype") p.noiseType = (int) v; else if (id == "ntone") p.noiseTone = v; else if (id == "nwidth") p.noiseWidth = v;
     else if (id == "sub") p.sub = v; else if (id == "rnd") p.rndPhase = v; else if (id == "ftype") p.ftype = (int) v; else if (id == "cut") p.cut = v;
     else if (id == "res") p.res = v; else if (id == "fdrive") p.fdrive = v; else if (id == "fenv") p.fenv = v; else if (id == "fkey") p.fkey = v;
     else if (id == "fa") p.fa = v; else if (id == "fd") p.fd = v; else if (id == "fs") p.fs = v; else if (id == "fr") p.fr = v;
