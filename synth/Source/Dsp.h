@@ -27,6 +27,7 @@ constexpr int kMaxUni = 7;
 constexpr int kVoices = 16;
 constexpr int kNumLfo = 3;
 constexpr int kNumMod = 8;
+constexpr int kLfoPts = 16;         // points of the drawn ("Custom") LFO shape, values -1..1, linear between them, wraps around
 constexpr int kNumSrc = 15;       // 0 none, 1-3 LFO, 4 filter env, 5 amp env, 6 velocity, 7 key, 8 mod wheel, 9 random, 10-13 macro 1-4, 14 envelope 3
 constexpr int kNumDst = 19;       // 0 none, 1 A pos, 2 B pos, 3 A pitch, 4 B pitch, 5 pitch all, 6 cutoff, 7 resonance, 8 A level, 9 B level, 10 sub, 11 A warp, 12 B warp, 13 FM, 14 cutoff 2, 15 C pos, 16 C pitch, 17 C level, 18 C warp
 constexpr double kDivBeats[8] = { 16, 8, 4, 2, 1, 0.5, 0.25, 0.125 };
@@ -337,7 +338,7 @@ struct P
     int dtype = 0;
     RackSlot rack[kRackSlots];
     bool mono = false;
-    struct Lfo { int shape = 0; float rate = 2.0f; bool sync = false; int div = 4; } lfo[kNumLfo];
+    struct Lfo { int shape = 0; float rate = 2.0f; bool sync = false; int div = 4; float pts[kLfoPts] = { 0.00f, 0.38f, 0.71f, 0.92f, 1.00f, 0.92f, 0.71f, 0.38f, 0.00f, -0.38f, -0.71f, -0.92f, -1.00f, -0.92f, -0.71f, -0.38f }; } lfo[kNumLfo];
     struct Mod { int src = 0, dst = 0; float amt = 0; } mod[kNumMod];
     double bpm = 120;
 };
@@ -615,7 +616,7 @@ private:
         return m;
     }
 
-    static inline float lfoShape (int shape, double ph, float sh)
+    static inline float lfoShape (int shape, double ph, float sh, const float* pts)
     {
         switch (shape)
         {
@@ -623,6 +624,7 @@ private:
             case 2: return (float) (2.0 * ph - 1.0);
             case 3: return ph < 0.5 ? 1.0f : -1.0f;
             case 4: return sh;
+            case 5: { const double x = ph * kLfoPts; const int i = (int) x % kLfoPts; const float f = (float) (x - std::floor (x)); return pts[i] + (pts[(i + 1) % kLfoPts] - pts[i]) * f; }
             default: return (float) std::sin (2.0 * kPi * ph);
         }
     }
@@ -687,7 +689,7 @@ private:
                 {
                     v.lfoPh[l] += c.lfoInc[l];
                     if (v.lfoPh[l] >= 1.0) { v.lfoPh[l] -= std::floor (v.lfoPh[l]); v.lfoSh[l] = (float) (rand01() * 2.0 - 1.0); }
-                    src[1 + l] = lfoShape (p.lfo[l].shape, v.lfoPh[l], v.lfoSh[l]);
+                    src[1 + l] = lfoShape (p.lfo[l].shape, v.lfoPh[l], v.lfoSh[l], p.lfo[l].pts);
                 }
                 src[4] = (float) fe; src[5] = (float) ae; src[6] = v.vel; src[7] = (float) ((v.pitch - 60.0) / 36.0); src[8] = (float) c.modw; src[9] = v.rnd; for (int k = 0; k < 4; ++k) src[10 + k] = c.macro[k]; src[14] = (float) e3;
                 for (int m = 0; m < c.nSlots; ++m) md[c.slotDst[m]] += src[c.slotSrc[m]] * c.slotAmt[m];

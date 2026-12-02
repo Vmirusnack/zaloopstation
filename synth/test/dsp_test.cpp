@@ -137,6 +137,19 @@ int main (int argc, char** argv)
         CHECK (fin, "switching effect types while playing stays finite");
     }
 
+    // 5e. drawn LFO shape
+    {
+        ls::P p; p.a.table = 0; p.a.pos = 0.f; p.cut = 20000.f; p.lfo[0].shape = 5; p.lfo[0].rate = 4.f;
+        for (int k = 0; k < ls::kLfoPts; ++k) p.lfo[0].pts[k] = k < 8 ? 1.f : -1.f;
+        p.mod[0].src = 1; p.mod[0].dst = 6; p.mod[0].amt = -1.f;
+        ls::Synth s; s.prepare (48000); auto o = renderNote (s, p, 48, 1.0);
+        double mn = 1e9, mx = 0; for (size_t a = 4800; a + 1200 < o.size(); a += 1200) { const double b = bright (o, a, a + 1200); mn = std::min (mn, b); mx = std::max (mx, b); }
+        CHECK (finite (o) && mx / mn > 1.25, "a drawn square-like LFO shape modulates the cutoff in two clear steps");
+        ls::P q = p; for (float& x : q.lfo[0].pts) x = 0.f; ls::Synth s2; s2.prepare (48000); auto o2 = renderNote (s2, q, 48, 1.0);
+        double mn2 = 1e9, mx2 = 0; for (size_t a = 4800; a + 1200 < o2.size(); a += 1200) { const double b = bright (o2, a, a + 1200); mn2 = std::min (mn2, b); mx2 = std::max (mx2, b); }
+        std::printf ("      drawn %.2f flat %.2f\n", mx / mn, mx2 / mn2); CHECK (finite (o2) && mx / mn > 1.3 * (mx2 / mn2), "a flat drawn shape moves the sound much less than a drawn square");
+    }
+
     // 6. real files given on the command line
     for (int a = 1; a < argc; ++a)
     {

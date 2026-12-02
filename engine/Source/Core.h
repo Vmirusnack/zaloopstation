@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -76,7 +77,9 @@ inline bool setSynthParam (ls::P& p, const std::string& id, float v)
     else if (id.size() >= 4 && id[0] == 'l' && id[2] == '_' && id[1] >= '1' && id[1] <= '3')
     {
         auto& l = p.lfo[id[1] - '1']; const std::string k = id.substr (3);
-        if (k == "shape") l.shape = (int) v; else if (k == "rate") l.rate = v; else if (k == "sync") l.sync = v > 0.5f; else if (k == "div") l.div = (int) v; else return false;
+        if (k == "shape") l.shape = (int) v; else if (k == "rate") l.rate = v; else if (k == "sync") l.sync = v > 0.5f; else if (k == "div") l.div = (int) v;
+        else if (k.size() >= 2 && k[0] == 's' && k[1] >= '0' && k[1] <= '9') { const int n = std::atoi (k.c_str() + 1); if (n < 1 || n > ls::kLfoPts) return false; l.pts[n - 1] = v; }
+        else return false;
     }
     else if (id.size() >= 5 && id[0] == 'm' && id[1] >= '1' && id[1] <= '8' && id[2] == '_')
     {

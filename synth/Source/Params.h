@@ -6,7 +6,7 @@ namespace params
 struct Def { const char* id; const char* name; const char* group; };
 
 inline const juce::StringArray& tableNames() { static const juce::StringArray n { "Saw - Square", "Sine - Saw", "Zaag Formant", "Digital", "User 1", "User 2", "User 3", "User 4" }; return n; }
-inline const juce::StringArray& lfoShapes()  { static const juce::StringArray n { "Sine", "Triangle", "Saw", "Square", "Sample & hold" }; return n; }
+inline const juce::StringArray& lfoShapes()  { static const juce::StringArray n { "Sine", "Triangle", "Saw", "Square", "Sample & hold", "Custom" }; return n; }
 inline const juce::StringArray& lfoDivs()    { static const juce::StringArray n { "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/8", "1/16", "1/32" }; return n; }
 inline const juce::StringArray& modSources() { static const juce::StringArray n { "-", "LFO 1", "LFO 2", "LFO 3", "Filter env", "Amp env", "Velocity", "Key", "Mod wheel", "Random", "Macro 1", "Macro 2", "Macro 3", "Macro 4", "Envelope 3" }; return n; }
 inline const juce::StringArray& modDests()   { static const juce::StringArray n { "-", "A position", "B position", "A pitch", "B pitch", "Pitch (all)", "Cutoff", "Resonance", "A level", "B level", "Sub level", "A warp", "B warp", "FM amount", "Cutoff 2", "C position", "C pitch", "C level", "C warp" }; return n; }
@@ -98,6 +98,8 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         l.add (std::make_unique<APF> (PID { p + "rate", 1 }, n + "rate", NR (0.02f, 40.f, 0.f, 0.35f), 2.f));
         l.add (std::make_unique<APB> (PID { p + "sync", 1 }, n + "tempo sync", false));
         l.add (std::make_unique<APC> (PID { p + "div", 1 }, n + "division", lfoDivs(), 4));
+        for (int k = 1; k <= ls::kLfoPts; ++k)
+            l.add (std::make_unique<APF> (PID { p + "s" + juce::String (k), 1 }, n + "point " + juce::String (k), NR (-1.f, 1.f), (float) std::sin (2.0 * 3.14159265358979 * (k - 1) / ls::kLfoPts)));
     }
     for (int i = 1; i <= 8; ++i)
     {

@@ -8,6 +8,48 @@ WtView::WtView (LoopSynthProcessor& p, const char* tableId, const char* posId)
     startTimerHz (15);
 }
 
+LfoDraw::LfoDraw (LoopSynthProcessor& p, int lfoIndex)
+{
+    const juce::String pre = "l" + juce::String (lfoIndex + 1) + "_";
+    shapeP = p.apvts.getRawParameterValue (pre + "shape");
+    for (int k = 0; k < ls::kLfoPts; ++k) ps[k] = p.apvts.getParameter (pre + "s" + juce::String (k + 1));
+    startTimerHz (15);
+}
+
+void LfoDraw::timerCallback()
+{
+    bool dirty = false;
+    const bool c = (int) shapeP->load() == 5; if (c != custom) { custom = c; dirty = true; }
+    for (int k = 0; k < ls::kLfoPts; ++k) { const float v = ps[k]->convertFrom0to1 (ps[k]->getValue()); if (v != vals[k]) { vals[k] = v; dirty = true; } }
+    if (dirty) repaint();
+}
+
+void LfoDraw::paint (juce::Graphics& g)
+{
+    auto b = getLocalBounds().toFloat();
+    g.setColour (juce::Colour (0xff12131a)); g.fillRoundedRectangle (b, 4.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.12f)); g.drawLine (b.getX(), b.getCentreY(), b.getRight(), b.getCentreY());
+    const float w = b.getWidth() / ls::kLfoPts;
+    const auto col = juce::Colour (0xffb28cff).withAlpha (custom ? 1.0f : 0.25f);
+    juce::Path line;
+    for (int k = 0; k < ls::kLfoPts; ++k)
+    {
+        const float y = b.getCentreY() - vals[k] * (b.getHeight() * 0.5f - 3.0f), x = b.getX() + (k + 0.5f) * w;
+        g.setColour (col.withAlpha (custom ? 0.35f : 0.1f)); g.fillRect (x - w * 0.35f, juce::jmin (y, b.getCentreY()), w * 0.7f, std::abs (y - b.getCentreY()));
+        if (k == 0) line.startNewSubPath (x, y); else line.lineTo (x, y);
+    }
+    g.setColour (col); g.strokePath (line, juce::PathStrokeType (1.6f));
+    if (! custom) { g.setColour (juce::Colours::white.withAlpha (0.5f)); g.setFont (juce::FontOptions (10.0f)); g.drawText ("Set shape to Custom, then draw here", getLocalBounds(), juce::Justification::centred); }
+}
+
+void LfoDraw::draw (const juce::MouseEvent& e)
+{
+    const int k = juce::jlimit (0, ls::kLfoPts - 1, (int) (e.position.x / (float) getWidth() * ls::kLfoPts));
+    if (k != last) { if (last >= 0) ps[last]->endChangeGesture(); ps[k]->beginChangeGesture(); last = k; }
+    const float v = juce::jlimit (-1.0f, 1.0f, 1.0f - 2.0f * e.position.y / (float) getHeight());
+    ps[k]->setValueNotifyingHost (ps[k]->convertTo0to1 (v));
+}
+
 void WtView::timerCallback()
 {
     const int t = (int) tableP->load();
@@ -191,6 +233,7 @@ LoopSynthEditor::LoopSynthEditor (LoopSynthProcessor& p) : AudioProcessorEditor 
         addToggle (s, pre + "sync", "Tempo sync");
         addCombo (s, pre + "div", "Rate");
         addKnob (s, pre + "rate", "Hz (free)");
+        auto lv = std::make_unique<LfoDraw> (proc, i - 1); addAndMakeVisible (*lv); s.lfoView = lv.get(); lfoViews.push_back (std::move (lv));
     }
     { auto& s = newSection ("ENVELOPE 3", 1);
       addKnob (s, "e3a", "Attack"); addKnob (s, "e3d", "Decay"); addKnob (s, "e3s", "Sustain"); addKnob (s, "e3r", "Release"); }
@@ -266,6 +309,7 @@ void LoopSynthEditor::showPage (int pg)
         for (auto* c : s->combos) { c->box.setVisible (on); c->label.setVisible (on); }
         for (auto* t : s->toggles) t->button.setVisible (on);
         if (s->view) s->view->setVisible (on);
+        if (s->lfoView) s->lfoView->setVisible (on);
         if (s->load) s->load->setVisible (on);
         if (s->tname) s->tname->setVisible (on);
     }
@@ -470,8 +514,9 @@ void LoopSynthEditor::resized()
                 auto c0 = s->combos[0]; auto line = inner.removeFromTop (22); c0->label.setBounds (line.removeFromLeft (42)); c0->box.setBounds (line); inner.removeFromTop (6);
                 s->toggles[0]->button.setBounds (inner.removeFromTop (22)); inner.removeFromTop (4);
                 auto c1 = s->combos[1]; line = inner.removeFromTop (22); c1->label.setBounds (line.removeFromLeft (42)); c1->box.setBounds (line); inner.removeFromTop (6);
-                auto cell = inner.withSizeKeepingCentre (110, inner.getHeight());
+                auto cell = inner.removeFromLeft (110);
                 s->knobs[0]->label.setBounds (cell.removeFromTop (14)); s->knobs[0]->slider.setBounds (cell);
+                inner.removeFromLeft (8); s->lfoView->setBounds (inner.reduced (0, 6));
             }
             else
             {

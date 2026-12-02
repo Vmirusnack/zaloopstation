@@ -24,6 +24,25 @@ private:
     int lastTable = -1; float lastPos = -1; const ls::TSet* lastSet = nullptr;
 };
 
+// Drawable LFO shape: 16 points, drag across to draw. Used when the LFO shape is "Custom".
+class LfoDraw : public juce::Component, private juce::Timer
+{
+public:
+    LfoDraw (LoopSynthProcessor&, int lfoIndex);
+    ~LfoDraw() override { stopTimer(); }
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent& e) override { draw (e); }
+    void mouseDrag (const juce::MouseEvent& e) override { draw (e); }
+    void mouseUp (const juce::MouseEvent&) override { if (last >= 0 && ps[last]) ps[last]->endChangeGesture(); last = -1; }
+
+private:
+    void timerCallback() override;
+    void draw (const juce::MouseEvent&);
+    juce::RangedAudioParameter* ps[ls::kLfoPts] = {};
+    std::atomic<float>* shapeP = nullptr;
+    float vals[ls::kLfoPts] = {}; int last = -1; bool custom = false;
+};
+
 class LoopSynthEditor : public juce::AudioProcessorEditor
 {
 public:
@@ -58,6 +77,7 @@ private:
         std::vector<Combo*> combos;
         std::vector<Toggle*> toggles;
         WtView* view = nullptr;
+        LfoDraw* lfoView = nullptr;
         juce::TextButton* load = nullptr;
         juce::Label* tname = nullptr;
         int osc = 0, fx = -1;
@@ -79,6 +99,7 @@ private:
     std::vector<std::unique_ptr<Combo>> combos;
     std::vector<std::unique_ptr<Toggle>> toggles;
     std::vector<std::unique_ptr<WtView>> views;
+    std::vector<std::unique_ptr<LfoDraw>> lfoViews;
     std::vector<std::unique_ptr<juce::TextButton>> buttons;
     std::vector<std::unique_ptr<juce::Label>> labels;
     std::vector<std::unique_ptr<Section>> sections;

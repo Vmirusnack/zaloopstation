@@ -76,6 +76,8 @@ void LoopSynthProcessor::readParams (ls::P& p) const
     {
         p.lfo[i].shape = (int) lfoPtr[i][0]->load(); p.lfo[i].rate = lfoPtr[i][1]->load();
         p.lfo[i].sync = lfoPtr[i][2]->load() > 0.5f; p.lfo[i].div = (int) lfoPtr[i][3]->load();
+        if (p.lfo[i].shape == 5)
+            for (int k = 0; k < ls::kLfoPts; ++k) p.lfo[i].pts[k] = get (("l" + juce::String (i + 1) + "_s" + juce::String (k + 1)).toRawUTF8());
     }
     for (int i = 0; i < ls::kNumMod; ++i)
     {
