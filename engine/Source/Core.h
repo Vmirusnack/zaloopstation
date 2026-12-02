@@ -59,7 +59,7 @@ inline bool setSynthParam (ls::P& p, const std::string& id, float v)
     if (id.size() > 2 && id[1] == '_' && id[0] == 'a') return osc (p.a, id.substr (2));
     if (id.size() > 2 && id[1] == '_' && id[0] == 'b') return osc (p.b, id.substr (2));
     if (id.size() > 2 && id[1] == '_' && id[0] == 'c') return osc (p.c, id.substr (2));
-    if (id.size() >= 7 && id.compare (0, 2, "fx") == 0 && id[2] >= '1' && id[2] <= '4' && id[3] == '_')
+    if (id.size() >= 6 && id.compare (0, 2, "fx") == 0 && id[2] >= '1' && id[2] <= '4' && id[3] == '_')
     {
         auto& r = p.rack[id[2] - '1']; const std::string k = id.substr (4);
         if (k == "type") r.type = (int) v; else if (k.size() == 2 && k[0] == 'p' && k[1] >= '1' && k[1] <= '4') r.p[k[1] - '1'] = v; else return false;
