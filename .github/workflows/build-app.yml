@@ -73,6 +73,11 @@ jobs:
         run: npm install
       - name: Create the Android project
         run: npx cap add android
+      - name: App icon
+        run: |
+          cp -r resources/res/. android/app/src/main/res/
+          rm -f android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml android/app/src/main/res/drawable/ic_launcher_background.xml
+          ls android/app/src/main/res/mipmap-xxxhdpi
       - name: Landscape only
         run: |
           sed -i 's/android:name=".MainActivity"/android:name=".MainActivity" android:screenOrientation="sensorLandscape"/' android/app/src/main/AndroidManifest.xml
