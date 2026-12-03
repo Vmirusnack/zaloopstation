@@ -5216,7 +5216,7 @@ HS_PRE.rumble={wave:'sawtooth',uni:1,det:0,wid:0,sub:1,fm:0,fmr:2,ftype:'lowpass
 const HS_NAMES={rumble:'Rumble bass',screech:'Screech',hoover:'Hoover',euphoric:'Euphoric lead',reverse:'Reverse bass',raw:'Raw bass',uptempo:'Uptempo stab',frenchcore:'Frenchcore lead',gabber:'Gabber stab'};
 const hardP=t=>t.hs||(t.hs=Object.assign({},HS_DEF));
 function hardVoice(t,p,when,vel){
-  const h=hardP(t),v=Math.pow(vel/127,1.3),f=mtof(p),n=Math.max(1,Math.round(h.uni)),out=t.ch.vin||t.ch.in;
+  const h=hardP(t),v=Math.pow(vel/127,1.3),f=mtof(p),us=(window.LITE&&!(typeof OfflineAudioContext!=='undefined'&&ac instanceof OfflineAudioContext))?window.LITE.u:1,n=Math.max(1,Math.round(h.uni*us)),out=t.ch.vin||t.ch.in;
   const env=ac.createGain(),rel=ac.createGain(),fl=ac.createBiquadFilter(),gs=ac.createGain(),all=[];
   fl.type=h.ftype;fl.Q.value=h.res;gs.gain.value=1/Math.sqrt(n);
   const base=Math.min(16000,100*Math.pow(160,h.cut)),fmax=Math.min(20000,base*Math.pow(2,h.fenv));
@@ -5225,7 +5225,7 @@ function hardVoice(t,p,when,vel){
   for(let i=0;i<n;i++){
     const d=n>1?(i/(n-1)*2-1)*h.det:0,o=osc(h.wave,f,d,when);
     if(h.dive>0){o.frequency.cancelScheduledValues(when);o.frequency.setValueAtTime(f*Math.pow(2,h.dive/12),when);o.frequency.setTargetAtTime(f,when,Math.max(.004,h.divet/1000/3))}
-    if(n>1&&ac.createStereoPanner){const pn=ac.createStereoPanner();pn.pan.value=(i/(n-1)*2-1)*h.wid*(i%2?1:-1);o.connect(pn);pn.connect(gs)}else o.connect(gs);
+    if(n>1&&us>=.6&&ac.createStereoPanner){const pn=ac.createStereoPanner();pn.pan.value=(i/(n-1)*2-1)*h.wid*(i%2?1:-1);o.connect(pn);pn.connect(gs)}else o.connect(gs);
     car.push(o);all.push(o);
   }
   if(h.fm>.005){
@@ -9147,18 +9147,35 @@ bindRoll();bindSlicer();bind();bindExtras();renderAll();layoutBottom();loadSampl
 <script>
 /* ============ Sound health: dropout counters, voice cap, stuck-note guard, report ============ */
 (function(){
-  const DG={t0:Date.now(),drops:0,dropWorst:0,stalls:0,stallWorst:0,orphans:0,liveCut:0,steals:0,peak:0,fps:0,ev:[]};
+  const DG={t0:Date.now(),drops:0,dropWorst:0,stalls:0,stallWorst:0,orphans:0,liveCut:0,steals:0,peak:0,wpeak:0,gov:0,fps:0,ev:[]};
   const hc=navigator.hardwareConcurrency||4;
-  const CAP=hc<=4?56:hc<=8?80:128;
+  const CAP=hc<=4?48:hc<=8?64:96; // hard ceiling on the voice count; the oscillator budget below is the real limit
   const ev=(k,v)=>{DG.ev.push(Math.round((Date.now()-DG.t0)/1000)+'s  '+k+(v?' '+v:'')+'  · voices '+voices.size+(S.playing?' · playing':''));if(DG.ev.length>14)DG.ev.shift()};
   window.DG=DG;
 
   // 1. the audio clock must keep up with the wall clock; when it falls behind the sound breaks up
-  let aw=0,aa=0;
+  let aw=0,aa=0,quiet=0;
+  const LITE=window.LITE||(window.LITE={u:1});
+  const isOff=()=>typeof OfflineAudioContext!=='undefined'&&typeof ac!=='undefined'&&ac instanceof OfflineAudioContext;
+  // oscillator count = the real cost of a voice (a hard-synth voice with unison is many oscillators + filters)
+  let OC=0;const BP=(window.BaseAudioContext||window.AudioContext).prototype,co=BP.createOscillator;BP.createOscillator=function(){OC++;return co.apply(this,arguments)};
+  const phone=()=>document.documentElement.classList.contains('phone')||/Android|iPhone|iPad/i.test(navigator.userAgent);
+  const BASE=phone()?320:hc<=4?300:hc<=8?520:800;let bud=BASE;
+  const reset=()=>{aw=0};
+  document.addEventListener('visibilitychange',reset);window.addEventListener('pageshow',reset);window.addEventListener('focus',reset);
   setInterval(()=>{
-    if(typeof ac==='undefined'||!ac||ac.state!=='running'||document.hidden){aw=0;return}
+    if(typeof ac==='undefined'||!ac||ac.state!=='running'||document.hidden||isOff()){aw=0;return}
     const w=performance.now(),a=ac.currentTime;
-    if(aw){const lag=(w-aw)/1000-(a-aa);if(lag>.03){DG.drops++;DG.dropWorst=Math.max(DG.dropWorst,lag);ev('audio late by',Math.round(lag*1000)+' ms')}}
+    if(aw){
+      const dt=(w-aw)/1000;
+      if(dt<4){ // a longer gap means the page was suspended or throttled, not that the sound broke up
+        const lag=dt-(a-aa);
+        if(lag>.03&&lag<3){
+          DG.drops++;DG.dropWorst=Math.max(DG.dropWorst,lag);ev('audio late by',Math.round(lag*1000)+' ms');
+          if(S.playing||voices.size>8){quiet=0;if(lag>.06){bud=Math.max(BASE*.4,bud*.85);LITE.u=Math.max(.4,LITE.u*.85);DG.gov++;ev('too heavy, lowering load','budget '+Math.round(bud)+' osc · unison ×'+LITE.u.toFixed(2))}}
+        }else if(++quiet>=20&&(bud<BASE||LITE.u<1)){quiet=10;bud=Math.min(BASE,bud*1.06);LITE.u=Math.min(1,LITE.u+.05)}
+      }
+    }
     aw=w;aa=a;
   },1000);
   // 2. the page itself must not freeze (the note scheduler runs on the page)
@@ -9169,15 +9186,19 @@ bindRoll();bindSlicer();bind();bindExtras();renderAll();layoutBottom();loadSampl
 
   // 3. voice cap (oldest released voice first) and a guard for voices nobody will ever release
   const sv=window.startVoice;
+  const wsum=()=>{let n=0;voices.forEach(x=>{n+=x.__w||2});return n};
   window.startVoice=function(){
-    const v=sv.apply(this,arguments);
+    const oc0=OC,v=sv.apply(this,arguments);
     if(v&&typeof v.off==='function'){
-      v.__t=performance.now();v.__o=false;const o=v.off;v.off=function(){v.__o=true;return o.apply(this,arguments)};
+      v.__t=performance.now();v.__o=false;v.__w=Math.max(2,OC-oc0);v.__tr=arguments[0]&&arguments[0].name||'?';const o=v.off;v.off=function(){v.__o=true;return o.apply(this,arguments)};
       if(voices.size>DG.peak)DG.peak=voices.size;
-      if(voices.size>CAP){
-        let n=0;
-        for(const x of [...voices]){if(voices.size<=CAP-4)break;if(x!==v&&x.__o){try{x.kill&&x.kill()}catch(e){}voices.delete(x);n++}}
-        for(const x of [...voices]){if(voices.size<=CAP-4)break;if(x!==v){try{x.kill&&x.kill()}catch(e){}voices.delete(x);n++}}
+      if(isOff())return v;
+      let tot=wsum();if(tot>DG.wpeak)DG.wpeak=tot;
+      if(voices.size>CAP||tot>bud){
+        let n=0;const done=()=>voices.size<=CAP-4&&tot<=bud*.9;
+        // 1) tails that already got their note-off, oldest first; 2) then the oldest held voices
+        for(const x of [...voices]){if(done())break;if(x!==v&&x.__o){try{x.kill&&x.kill()}catch(e){}voices.delete(x);tot-=x.__w||2;n++}}
+        for(const x of [...voices]){if(done())break;if(x!==v){try{x.kill&&x.kill()}catch(e){}voices.delete(x);tot-=x.__w||2;n++}}
         if(n){DG.steals+=n;ev('too many voices, released',n)}
       }
     }
@@ -9212,6 +9233,10 @@ bindRoll();bindSlicer();bind();bindExtras();renderAll();layoutBottom();loadSampl
     r.push(['Page freezes',DG.stalls+' times'+(DG.stalls?', worst '+Math.round(DG.stallWorst)+' ms':'')]);
     r.push(['Drawing speed',DG.fps+' frames per second']);
     r.push(['Voices','now '+voices.size+' · peak '+DG.peak+' · limit '+CAP+' · released by the limit '+DG.steals]);
+    r.push(['Load (oscillators)','now '+wsum()+' · peak '+DG.wpeak+' · budget '+Math.round(bud)+' of '+BASE+' · unison ×'+LITE.u.toFixed(2)+' · lowered '+DG.gov+' times']);
+    {const m={};voices.forEach(x=>{const k=x.__tr||'?';(m[k]=m[k]||[0,0]);m[k][0]++;m[k][1]+=x.__w||2});
+     const top=Object.keys(m).sort((a,b)=>m[b][1]-m[a][1]).slice(0,5).map(k=>k+' '+m[k][0]+'v/'+m[k][1]+'osc');
+     r.push(['Heaviest tracks now',top.length?top.join(' · '):'none']);}
     r.push(['Stuck notes released',DG.orphans+' voices, '+DG.liveCut+' held notes']);
     const lv=Object.keys(live).filter(k=>live[k]).map(k=>noteName(+k));r.push(['Notes held now',lv.length?lv.join(' '):'none']);
     r.push(['Project',S.tracks.length+' tracks: '+nodes]);
@@ -9223,6 +9248,7 @@ bindRoll();bindSlicer();bind();bindExtras();renderAll();layoutBottom();loadSampl
     if(DG.stalls&&DG.stalls>=DG.drops)h.push('The page freezes. Turn on Light visuals, close other browser tabs and heavy programs, and keep the laptop plugged in with the power plan set to high performance.');
     if(DG.drops&&PREF.abuf!=='safe')h.push('The sound falls behind. Set Audio buffer to Safe (Appearance ▸ Sound and performance) and reload.');
     if(DG.drops&&PREF.abuf==='safe')h.push('The sound falls behind even with the Safe buffer. Mute or freeze heavy tracks (Wavetable synth, Harmonic Distortion, Rumble, OTT and Autotune cost the most), or reduce unison.');
+    if(DG.wpeak>bud*.9||DG.steals>50)h.push('Too many sounding voices for this device: notes were cut early. Freeze the heaviest tracks (the ❄ button in the mixer), shorten release times, or lower the unison of the hard synths. The app now lowers unison by itself when the sound falls behind.');
     if(SOFT)h.push('The browser draws without a graphics card. In Chrome: Settings ▸ System ▸ turn on “Use graphics acceleration when available”, then restart the browser.');
     if(DG.orphans||DG.liveCut)h.push('Some notes were stuck and were released automatically. Tell me how it happened (which keys or which instrument).');
     return h;
@@ -9240,7 +9266,7 @@ bindRoll();bindSlicer();bind();bindExtras();renderAll();layoutBottom();loadSampl
     if(!box||box.hidden)return;const keep=box.querySelector('.mdbody')?box.querySelector('.mdbody').scrollTop:0;box.innerHTML=html();const b=box.querySelector('.mdbody');if(b)b.scrollTop=keep;
     box.querySelector('#dgClose').onclick=()=>window.dgToggle(false);
     box.querySelector('#dgPanic').onclick=()=>{try{panic()}catch(e){}draw()};
-    box.querySelector('#dgReset').onclick=()=>{Object.assign(DG,{drops:0,dropWorst:0,stalls:0,stallWorst:0,orphans:0,liveCut:0,steals:0,peak:voices.size,ev:[]});draw()};
+    box.querySelector('#dgReset').onclick=()=>{Object.assign(DG,{drops:0,dropWorst:0,stalls:0,stallWorst:0,orphans:0,liveCut:0,steals:0,gov:0,wpeak:0,peak:voices.size,ev:[]});draw()};
     box.querySelector('#dgSafe').onclick=()=>{PREF.abuf='safe';PREF.eco=true;try{savePrefs()}catch(e){}toast('Safe buffer and Light visuals saved. Reload the page to apply the buffer');draw()};
     box.querySelector('#dgCopy').onclick=async()=>{const t=report();try{await navigator.clipboard.writeText(t);toast('Report copied')}catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');toast('Report copied')}catch(x){toast('Select and copy the text manually')}ta.remove()}};
   }
