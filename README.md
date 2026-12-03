@@ -1,10 +1,10 @@
-# Loop Studio
+# zaloopstation
 
 A DAW for hardcore, hardstyle, uptempo, frenchcore and techno, plus a wavetable synth plugin.
 
 | Folder | What it is | Workflow |
 |---|---|---|
-| `app/` | Loop Studio as an installable app: Windows (.exe installer and portable), macOS (.dmg), Android (.apk) | Build Loop Studio apps |
+| `app/` | zaloopstation as an installable app: Windows (.exe installer and portable), macOS (.dmg), Android (.apk) | Build zaloopstation apps |
 | `synth/` | Cosmix: a wavetable synth plugin (VST3, Windows and macOS) | Build Cosmix |
 
 Open the **Actions** tab, pick a finished run and download the files from **Artifacts**.
@@ -13,8 +13,8 @@ Open the **Actions** tab, pick a finished run and download the files from **Arti
 `app/www/index.html` is the whole DAW. Replace it with a new version and push: the apps are rebuilt automatically.
 
 ## Install notes
-- **Windows:** run `Loop Studio-...-win.exe` (installer) or the portable one. Windows SmartScreen may warn about an unsigned app: choose More info, Run anyway.
-- **macOS:** open the .dmg, drag Loop Studio to Applications. The app is unsigned: the first time, right-click it and choose Open.
+- **Windows:** run `zaloopstation-...-win.exe` (installer) or the portable one. Windows SmartScreen may warn about an unsigned app: choose More info, Run anyway.
+- **macOS:** open the .dmg, drag zaloopstation to Applications. The app is unsigned: the first time, right-click it and choose Open.
 - **Android:** open the .apk on the phone and allow installing from this source. Play Protect may warn because the app is not from the store.
 
 ## Cosmix (VST3)
@@ -28,7 +28,7 @@ Native C++ sound engine (`synth/Source/Dsp.h`, no JUCE inside) wrapped by JUCE f
 
 ## Loop Key Harmonizer (VST3)
 
-Snaps the notes of any sound (chords and full mixes too) to a scale. Same algorithm as the Key Harmonizer insert inside Loop Studio, ported to C++ (`harmonizer/Source/Harm.h`, no JUCE inside), so the two sound the same.
+Snaps the notes of any sound (chords and full mixes too) to a scale. Same algorithm as the Key Harmonizer insert inside zaloopstation, ported to C++ (`harmonizer/Source/Harm.h`, no JUCE inside), so the two sound the same.
 
 - Key, scale (12 presets plus a custom scale you build by clicking the piano), Snap, Low cut, Mix, Output, Fast/High quality (latency is reported to the host).
 - Live spectrum with the scale's notes marked.

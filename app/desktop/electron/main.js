@@ -1,4 +1,4 @@
-// Loop Studio desktop shell: the whole DAW is one web page (www/index.html) shown in a Chromium window.
+// zaloopstation desktop shell: the whole DAW is one web page (www/index.html) shown in a Chromium window.
 // Unlike a browser tab, MIDI keyboards work without any permission prompt and the page keeps running in the background.
 const { app, BrowserWindow, session, Menu, shell, ipcMain } = require('electron');
 const path = require('path');
@@ -17,7 +17,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 600,
     backgroundColor: '#121316',
-    title: 'Loop Studio',
+    title: 'zaloopstation',
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') }
   });

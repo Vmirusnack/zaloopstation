@@ -73,6 +73,6 @@ jobs:
           tag_name: engine-latest
           name: Loop Engine (latest build)
           body: |
-            Latest build of the Loop Engine, the native audio engine of Loop Studio (development build, stage 1).
+            Latest build of the Loop Engine, the native audio engine of zaloopstation (development build, stage 1).
             Run LoopEngine; it plays the project it is sent over a local TCP socket (127.0.0.1:47821, one JSON message per line).
           files: out/*

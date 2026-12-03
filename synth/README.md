@@ -1,6 +1,6 @@
 # Cosmix
 
-A wavetable synthesizer plugin (VST3) from the Loop Studio project.
+A wavetable synthesizer plugin (VST3) from the zaloopstation project.
 Two wavetable oscillators with unison, sub oscillator, Moog-style ladder filter, two envelopes, mono/glide mode and a distortion stage.
 
 ## Build (no software to install)

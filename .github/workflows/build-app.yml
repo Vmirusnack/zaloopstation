@@ -1,4 +1,4 @@
-name: Build Loop Studio apps
+name: Build zaloopstation apps
 
 on:
   push:
@@ -127,11 +127,11 @@ jobs:
         working-directory: app/android/android
         run: ./gradlew assembleDebug --no-daemon
       - name: Name the file
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Loop-Studio.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk zaloopstation.apk
       - uses: actions/upload-artifact@v4
         with:
           name: LoopStudio-Android
-          path: app/android/Loop-Studio.apk
+          path: app/android/zaloopstation.apk
           if-no-files-found: error
 
   release:
@@ -148,10 +148,10 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: app-latest
-          name: Loop Studio apps (latest build)
+          name: zaloopstation apps (latest build)
           body: |
-            Latest build of Loop Studio. Download the file for your device:
+            Latest build of zaloopstation. Download the file for your device:
             - Windows: the .exe (installer) or the portable .exe
             - macOS: the .dmg
-            - Android: Loop-Studio.apk
+            - Android: zaloopstation.apk
           files: files/*

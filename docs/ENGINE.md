@@ -1,6 +1,6 @@
-# Loop Engine: native audio engine for Loop Studio
+# Loop Engine: native audio engine for zaloopstation
 
-Goal: the sound quality and stability of a desktop DAW (Logic Pro, Bitwig) under the existing Loop Studio interface.
+Goal: the sound quality and stability of a desktop DAW (Logic Pro, Bitwig) under the existing zaloopstation interface.
 The Web Audio engine inside the HTML app stays as the fallback for the browser / artifact.
 
 ## Architecture
