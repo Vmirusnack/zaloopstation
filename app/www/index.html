@@ -21,7 +21,7 @@
   phoneCheck();
 })();
 </script>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Inter:wght@400;500;600&family=Manrope:wght@400;500;600&family=Rubik:wght@400;500;600&family=Exo+2:wght@400;500;600&family=Montserrat:wght@400;500;600&family=Onest:wght@400;500;600&family=Golos+Text:wght@400;500;600&family=Fira+Sans:wght@400;500;600&family=Nunito:wght@400;500;600&family=Ubuntu:wght@400;500&family=Play:wght@400;700&family=JetBrains+Mono:wght@400;500&family=Roboto+Mono:wght@400;500&family=Fira+Code:wght@400;500&display=swap">
 <style>
 /* Layout: one desktop DAW window — top transport bar, inspector left, arrange centre, editor/mixer drawer below. */
 :root{
@@ -4573,7 +4573,7 @@ const BUILTIN=[
   {id:'contrast',name:'High Contrast',c:{bg:'#000000',panel:'#0b0b0b',panel2:'#151515',panel3:'#222222',field:'#000000',lane:'#060606',lcd:'#000000',line:'#4d4d4d',edge:'#8c8c8c',text:'#ffffff',dim:'#c4c4c4',lcdtext:'#ffffff',accent:'#ffd400',play:'#00ff6a',rec:'#ff3b3b',cycle:'#00d5ff'}}
 ];
 BUILTIN.forEach(t=>Object.freeze(t));
-const FONTS={plex:["'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif",'IBM Plex Sans'],system:["system-ui,-apple-system,'Segoe UI',Roboto,sans-serif",'System'],mono:["'IBM Plex Mono',ui-monospace,Consolas,monospace",'Monospace']};
+const FONTS={plex:["'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif",'IBM Plex Sans'],system:["system-ui,-apple-system,'Segoe UI',Roboto,sans-serif",'System'],inter:["'Inter',system-ui,sans-serif",'Inter'],manrope:["'Manrope',system-ui,sans-serif",'Manrope'],rubik:["'Rubik',system-ui,sans-serif",'Rubik'],exo:["'Exo 2',system-ui,sans-serif",'Exo 2'],montserrat:["'Montserrat',system-ui,sans-serif",'Montserrat'],onest:["'Onest',system-ui,sans-serif",'Onest'],golos:["'Golos Text',system-ui,sans-serif",'Golos Text'],fira:["'Fira Sans',system-ui,sans-serif",'Fira Sans'],nunito:["'Nunito',system-ui,sans-serif",'Nunito'],ubuntu:["'Ubuntu',system-ui,sans-serif",'Ubuntu'],play:["'Play',system-ui,sans-serif",'Play'],mono:["'IBM Plex Mono',ui-monospace,Consolas,monospace",'IBM Plex Mono'],jbmono:["'JetBrains Mono',ui-monospace,Consolas,monospace",'JetBrains Mono'],rmono:["'Roboto Mono',ui-monospace,Consolas,monospace",'Roboto Mono'],firacode:["'Fira Code',ui-monospace,Consolas,monospace",'Fira Code']};
 const LANE_H={56:'Compact',68:'Normal',92:'Large'};
 
 const STYLES={neon:{name:'Neon',theme:'neon',shape:{r:9,flat:false,font:'plex'},desc:'Dark cards with neon glow, like the Cosmix window. The mixer is docked on the right and the device row sits at the bottom.'},logic:{name:'Logic Pro',theme:'loop-dark',shape:{r:5,flat:false,font:'plex'},desc:'Classic arranger, piano roll and mixer. Rounded, soft buttons and a blue accent.'},bitwig:{name:'Bitwig',theme:'bitwig',shape:{r:2,flat:true,font:'system'},desc:'Flat and square with an orange accent. Arrange / Mix / Edit views, a device row and the Clip Launcher.'}};
@@ -4716,7 +4716,7 @@ function renderAppear(){
     <div class="btnrow wrap"><button class="mini" id="apRecolor" title="Give the existing tracks the colours of this palette">Recolor existing tracks</button></div></div>
    <div class="aps"><h4>Shape and text</h4>
     <div class="row"><label>Corners</label><input type="range" id="shR" min="0" max="14" step="1" value="${sh.r}"></div>
-    <div class="row"><label>Font</label><select class="sb" id="shF">${Object.entries(FONTS).map(([k,v])=>`<option value="${k}"${k===sh.font?' selected':''}>${v[1]}</option>`).join('')}</select></div>
+    <div class="row"><label>Font</label><select class="sb" id="shF">${Object.entries(FONTS).map(([k,v])=>`<option value="${k}"${k===sh.font?' selected':''} style="font-family:${v[0].replace(/"/g,"'")}">${v[1]}</option>`).join('')}</select></div>
     <div class="row"><label>Text size</label><input type="range" id="shS" min="11" max="14" step="1" value="${sh.fs}"></div>
     <div class="row"><label>Track height</label><select class="sb" id="shH">${Object.entries(LANE_H).map(([k,v])=>`<option value="${k}"${+k===sh.lh?' selected':''}>${v}</option>`).join('')}</select></div>
     <div class="row"><label>Flat buttons</label><input type="checkbox" id="shFlat"${sh.flat?' checked':''} aria-label="Flat buttons"></div>
