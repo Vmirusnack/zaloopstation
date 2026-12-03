@@ -222,6 +222,7 @@ input[type=range]{accent-color:var(--accent);margin:0;cursor:pointer}
 .mlu{width:100%;height:auto;min-height:30px;margin:4px 0;padding:4px 6px;border-radius:var(--r2);background:rgba(0,0,0,.28);border:1px solid var(--edge);font-family:'IBM Plex Mono',monospace;display:flex;flex-direction:column;gap:2px;box-sizing:border-box;--zc:var(--dim)}
 .mlu .r{display:flex;justify-content:space-between;align-items:baseline}.mlu small{font-size:9px;color:var(--dim)}.mlu b{font-size:13px;font-weight:600;color:var(--zc)}.mlu em{font-style:normal;font-size:8px;letter-spacing:.12em;color:var(--dim);text-align:right}
 .mlu .lu{display:block;height:4px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden}.mlu .lu i{display:block;height:100%;width:0;background:var(--zc);transition:width .15s}
+body[data-style=neon] .mlu{background:#05080d;border-color:rgba(90,200,255,.25);box-shadow:inset 0 0 12px rgba(40,160,255,.08)}body[data-style=neon] .mlu b{text-shadow:0 0 8px var(--zc)}body[data-style=neon] .mlu .lu i{box-shadow:0 0 8px var(--zc)}
 .mlu[data-z=ok]{--zc:#3be88a}.mlu[data-z=loud]{--zc:#ffb02e}.mlu[data-z=hot]{--zc:#ff4d5e}.mlu[data-z=low]{--zc:#7b8aa3}
 .phone .strip-ch[data-master]{width:120px}.phone .strip-ch .fad{gap:2px}.phone .strip-ch .fdr{width:44px}
 /* ============ Cosmix window ============ */
@@ -4602,7 +4603,7 @@ const curLang=()=>PREF.lang||((navigator.language||'').toLowerCase().startsWith(
 const PREF={lang:null,style:'neon',abuf:'balanced',eco:false,ui:'full',layout:'auto',theme:'neon',custom:[],welcome:true,shape:{r:9,font:'plex',fs:12,flat:false,lh:68},start:{tempo:100,metro:false,insp:true,bottom:'roll',snap:4}};
 function loadPrefs(){
   try{const d=JSON.parse(localStorage.getItem('loopstudio.prefs')||'null');if(!d)return;
-    if(d.lang==='en'||d.lang==='uk')PREF.lang=d.lang;if(STYLES[d.style])PREF.style=d.style;if(typeof d.theme==='string')PREF.theme=d.theme;if(Array.isArray(d.custom))PREF.custom=d.custom.filter(validTheme);PREF.welcome=d.welcome!==false;if(typeof d.meter==='string')PREF.meter=d.meter;if(['fast','balanced','safe'].includes(d.abuf))PREF.abuf=d.abuf;PREF.eco=!!d.eco;PREF.ui=d.ui==='hard'?'hard':'full';if(['auto','phone','desktop'].includes(d.layout))PREF.layout=d.layout;
+    if(d.lang==='en'||d.lang==='uk')PREF.lang=d.lang;if(STYLES[d.style])PREF.style=d.style;if(typeof d.theme==='string')PREF.theme=d.theme;if(Array.isArray(d.custom))PREF.custom=d.custom.filter(validTheme);PREF.welcome=d.welcome!==false;if(typeof d.meter==='string')PREF.meter=d.meter;PREF.mtUser=!!d.mtUser;if(['fast','balanced','safe'].includes(d.abuf))PREF.abuf=d.abuf;PREF.eco=!!d.eco;PREF.ui=d.ui==='hard'?'hard':'full';if(['auto','phone','desktop'].includes(d.layout))PREF.layout=d.layout;
     Object.assign(PREF.shape,d.shape||{});Object.assign(PREF.start,d.start||{})}catch(e){}
 }
 function savePrefs(){try{localStorage.setItem('loopstudio.prefs',JSON.stringify(PREF))}catch(e){}}
@@ -8648,7 +8649,10 @@ async function importMidiFiles(files){
 /* ============ Stereo level meters with several visual skins ============ */
 const MT_MIN=-48,MT_MAX=3,MT_FALL=30;
 const mtMix=(a,b,f)=>'rgb('+a.map((v,i)=>Math.round(v+(b[i]-v)*f)).join(',')+')';
+const MT_NEON=[[-48,[24,236,200]],[-26,[30,240,176]],[-15,[184,255,42]],[-9,[255,224,40]],[-4,[255,150,30]],[0,[255,43,120]],[3,[255,43,160]]];
+function mtNeonCol(db){const S2=MT_NEON;if(db<=S2[0][0])return S2[0][1];for(let i=1;i<S2.length;i++)if(db<=S2[i][0]){const a=S2[i-1],b=S2[i],f=(db-a[0])/(b[0]-a[0]);return a[1].map((v,k)=>Math.round(v+(b[1][k]-v)*f))}return S2[S2.length-1][1]}
 const MT_SKINS={
+  neon:{name:'Neon',n:26,nv:36,fill:.66,panel:'#05080d',glow:.4,dim:.1,neon:true,col:db=>'rgb('+mtNeonCol(db).join(',')+')'},
   led3:{name:'Tri-colour LED',n:26,nv:30,fill:.76,panel:'#111316',glow:.3,dim:.13,
     col:db=>db<-12?'#7dff3a':db<-1?'#ffb21f':'#ff4326'},
   classic:{name:'Classic LED',n:44,nv:46,fill:.6,panel:'#0f1113',glow:.25,dim:.12,
@@ -8692,8 +8696,8 @@ function mkLvMeter(node,o){
   m.el=w;return m;
 }
 const mtReset=m=>{[m.L,m.R].forEach(c=>{c.clip=false;c.pk=c.db;c.pkT=performance.now()});m.sig=''};
-function mtSetSkin(id){PREF.meter=MT_SKINS[id]?id:'led3';savePrefs();const s=$('mtSkin');if(s)s.value=PREF.meter;meters.forEach(m=>m.sig='');if(mtMain)mtMain.sig=''}
-function mtNextSkin(){const i=MT_ORDER.indexOf(PREF.meter);mtSetSkin(MT_ORDER[(i+1)%MT_ORDER.length]);toast('Meter style: '+MT_SKINS[PREF.meter].name)}
+function mtSetSkin(id){PREF.meter=MT_SKINS[id]?id:'led3';PREF.mtUser=true;savePrefs();const s=$('mtSkin');if(s)s.value=mtSkinId();meters.forEach(m=>m.sig='');if(mtMain)mtMain.sig=''}
+function mtNextSkin(){const i=MT_ORDER.indexOf(mtSkinId());mtSetSkin(MT_ORDER[(i+1)%MT_ORDER.length]);toast('Meter style: '+MT_SKINS[PREF.meter].name)}
 function mtBar(g,sk,ch,x,y,bw,bh,horiz){
   const n=horiz?sk.n:sk.nv,R=MT_MAX-MT_MIN,len=horiz?bw:bh,seg=len/n,cross=horiz?bh:bw,sz=Math.max(1,seg*sk.fill);
   const lit=ch.db>MT_MIN?Math.min(n,Math.ceil((ch.db-MT_MIN)/R*n)):0;
@@ -8703,6 +8707,14 @@ function mtBar(g,sk,ch,x,y,bw,bh,horiz){
     let on=i<lit||i===pi,clipTop=ch.clip&&i>=n-1;
     const a=i*seg+(seg-sz)/2;
     const rx=horiz?x+a:x,ry=horiz?y:y+len-a-sz,rw=horiz?sz:cross,rh=horiz?cross:sz;
+    if(sk.neon){
+      const rr=Math.min(rw,rh)*.32,path=()=>{g.beginPath();if(g.roundRect)g.roundRect(rx,ry,rw,rh,rr);else g.rect(rx,ry,rw,rh)};
+      if(on||clipTop){const c=clipTop?'#ff2b78':(i===pi&&i>=lit?'#ffffff':col);
+        g.globalAlpha=1;g.shadowColor=clipTop?'#ff2b78':col;g.shadowBlur=12;g.fillStyle=c;path();g.fill();g.shadowBlur=0;
+        g.globalAlpha=.35;g.fillStyle='#fff';g.fillRect(rx+rw*.12,ry+rh*.12,rw*.76,Math.max(1,rh*.22));g.globalAlpha=1}
+      else{g.globalAlpha=sk.dim;g.fillStyle=col;path();g.fill();g.globalAlpha=1}
+      continue;
+    }
     if(on||clipTop){
       const c=clipTop?'#ff2a2a':col;
       if(sk.glow){g.globalAlpha=sk.glow;g.fillStyle=c;g.fillRect(rx-1.5,ry-1.5,rw+3,rh+3)}
@@ -8714,11 +8726,12 @@ function mtBar(g,sk,ch,x,y,bw,bh,horiz){
     }
   }
 }
+const mtSkinId=()=>document.body.dataset.style==='neon'&&!PREF.mtUser?'neon':PREF.meter;
 function mtDraw(m){
-  const cv=m.cv,sk=MT_SKINS[PREF.meter]||MT_SKINS.led3,dpr=Math.min(2,window.devicePixelRatio||1),w=cv.clientWidth,h=cv.clientHeight;
+  const cv=m.cv,sk=MT_SKINS[mtSkinId()]||MT_SKINS.led3,dpr=Math.min(2,window.devicePixelRatio||1),w=cv.clientWidth,h=cv.clientHeight;
   if(!w||!h)return;
   const pw=Math.round(w*dpr),ph=Math.round(h*dpr);if(cv.width!==pw||cv.height!==ph){cv.width=pw;cv.height=ph}
-  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.globalAlpha=1;g.fillStyle=sk.panel;g.fillRect(0,0,w,h);
+  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.globalAlpha=1;g.fillStyle=sk.panel;g.fillRect(0,0,w,h);if(sk.neon){g.strokeStyle='rgba(90,200,255,.22)';g.lineWidth=1;g.strokeRect(.5,.5,w-1,h-1)}
   const pad=3,R=MT_MAX-MT_MIN;g.font='8px "IBM Plex Mono",ui-monospace,monospace';g.fillStyle='#8b94a3';g.textBaseline='middle';
   if(m.horiz){
     const lab=h>=30?10:0,bh=Math.floor((h-2*pad-lab)/2),len=w-2*pad;
@@ -8734,7 +8747,7 @@ function mtUpdate(m,dt){
   const cv=m.cv;if(!cv.clientWidth)return;
   const tp=m.tap();mtRead(m.L,tp&&tp[0],dt);mtRead(m.R,tp&&tp[1],dt);
   const q=c=>Math.round(c.db*2)+'/'+Math.round(c.pk*2)+(c.clip?'c':'');
-  const sig=PREF.meter+cv.clientWidth+'x'+cv.clientHeight+q(m.L)+q(m.R);
+  const sig=mtSkinId()+cv.clientWidth+'x'+cv.clientHeight+q(m.L)+q(m.R);
   if(sig!==m.sig){m.sig=sig;mtDraw(m)}
   const pk=Math.max(m.L.pk,m.R.pk),txt=pk<-90?'–∞':pk.toFixed(1),clip=m.L.clip||m.R.clip;
   if(txt!==m.txt){m.txt=txt;m.pk.textContent=txt}
@@ -8748,7 +8761,7 @@ function updateMeters(){
 }
 function initMeters(){
   const host=$('mMeter');if(host){host.innerHTML='';mtMain=mkLvMeter(()=>masterAn,{horiz:true});host.appendChild(mtMain.el)}
-  const sel=$('mtSkin');if(sel){sel.innerHTML=MT_ORDER.map(k=>`<option value="${k}">${MT_SKINS[k].name}</option>`).join('');sel.value=PREF.meter;sel.onchange=()=>mtSetSkin(sel.value)}
+  const sel=$('mtSkin');if(sel){sel.innerHTML=MT_ORDER.map(k=>`<option value="${k}">${MT_SKINS[k].name}</option>`).join('');sel.value=mtSkinId();sel.onchange=()=>mtSetSkin(sel.value)}
 }
 /* ============ Wiring ============ */
 // the key as a piano key: by physical position, so it also works with a Ukrainian / Russian layout
