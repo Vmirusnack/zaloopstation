@@ -218,6 +218,11 @@ input[type=range]{accent-color:var(--accent);margin:0;cursor:pointer}
 @media (max-width:900px){#insp{display:none}#lib{position:fixed;left:0;top:42px;bottom:0;z-index:61;box-shadow:8px 0 26px rgba(0,0,0,.55)}#lib[hidden]{display:none}#top{gap:8px}.lcd .cell:nth-child(n+3){display:none}}
 #dropHint{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:95;background:var(--accent);color:var(--onaccent,#000);font-weight:600;padding:9px 16px;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.5);pointer-events:none}
 .strip-ch[data-master]{width:128px}.strip-ch[data-master] .fad{max-width:100%}
+.strip-ch[data-master]{position:sticky;right:0;z-index:4;margin-left:auto;box-shadow:-10px 0 18px -8px rgba(0,0,0,.6);border-left:1px solid var(--line)}
+.mlu{width:100%;height:auto;min-height:30px;margin:4px 0;padding:4px 6px;border-radius:var(--r2);background:rgba(0,0,0,.28);border:1px solid var(--edge);font-family:'IBM Plex Mono',monospace;display:flex;flex-direction:column;gap:2px;box-sizing:border-box;--zc:var(--dim)}
+.mlu .r{display:flex;justify-content:space-between;align-items:baseline}.mlu small{font-size:9px;color:var(--dim)}.mlu b{font-size:13px;font-weight:600;color:var(--zc)}.mlu em{font-style:normal;font-size:8px;letter-spacing:.12em;color:var(--dim);text-align:right}
+.mlu .lu{display:block;height:4px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden}.mlu .lu i{display:block;height:100%;width:0;background:var(--zc);transition:width .15s}
+.mlu[data-z=ok]{--zc:#3be88a}.mlu[data-z=loud]{--zc:#ffb02e}.mlu[data-z=hot]{--zc:#ff4d5e}.mlu[data-z=low]{--zc:#7b8aa3}
 .phone .strip-ch[data-master]{width:120px}.phone .strip-ch .fad{gap:2px}.phone .strip-ch .fdr{width:44px}
 /* ============ Cosmix window ============ */
 #cxwin{--cxbg:#0b0e13;--cxcard:#141922;--cxedge:#252c39;--cxtx:#dde3ee;--cxdim:#8a93a6;--lime:#b8ff2a;--magenta:#ff2bd1;--orange:#ff9a2e;--cyan:#27e0ff;--violet:#a35cff;--ca:var(--lime);
@@ -1714,7 +1719,7 @@ function renderMixer(){
   });
   if(S.mixView==='all')S.buses.forEach(b=>box.appendChild(busStrip(b,mkMeter)));
   const m=document.createElement('div');m.className='strip-ch'+(S.selBus===-1?' sel':'');m.dataset.master='1';m.addEventListener('mousedown',()=>{if(S.selBus!==-1)selectBus(-1)});m.innerHTML=`<div class="name" style="background:${TH.text};color:${TH.light?'#fff':'rgba(0,0,0,.8)'}">Master</div><div class="grm" title="Gain reduction of the glue compressor and the master inserts"><i></i></div><div class="ins" data-ins="master"></div><div class="btns grp" style="height:22px"><button class="mini${S.dim?' on':''}" id="mDim" title="Dim: lowers the output by 20 dB. Not included in Bounce">Dim</button><button class="mini${S.noGlue?'':' on'}" id="mGlue" title="Glue compressor on the master bus (gentle 3:1). Switch it off for hard styles, where the master Clipper and Limiter do the job">Glue</button></div>
-    <div class="fad"><input class="vf" type="range" min="0" max="1" step=".005" value="${S.master}" aria-label="Master volume"></div><div style="height:30px"></div><div class="db">${fdb(S.master)}</div>`;
+    <div class="fad"><input class="vf" type="range" min="0" max="1" step=".005" value="${S.master}" aria-label="Master volume"></div><div class="mlu" id="mLu" title="Loudness of the master output. Short-term (3 s) and momentary (0.4 s) in LUFS. Streaming is about -14; hard dance is usually mastered much louder"><div class="r"><small>S</small><b id="mLuS">–∞</b></div><div class="r"><small>M</small><b id="mLuM">–∞</b></div><span class="lu"><i id="mLuB"></i></span><em>LUFS</em></div><div class="db">${fdb(S.master)}</div>`;
   fillInserts(m.querySelector('.ins'),MASTER);m.querySelector('.fad').appendChild(mkMeter(()=>masterAn,{wide:true}));grs.push({el:m.querySelector('.grm i'),get:masterGR});m.querySelector('#mGlue').onclick=e=>{e.stopPropagation();pushUndo();S.noGlue=!S.noGlue;e.currentTarget.classList.toggle('on',!S.noGlue);applyGlue();changed()};m.querySelector('#mDim').onclick=e=>{e.stopPropagation();S.dim=!S.dim;e.currentTarget.classList.toggle('on',S.dim);if(ac)applyMix()};
   m.querySelector('.vf').oninput=e=>{S.master=+e.target.value;$('masterVol').value=S.master;if(ac)applyMix();m.querySelector('.db').textContent=fdb(S.master)};
   box.appendChild(m);
@@ -3495,7 +3500,9 @@ function lufsFrame(){
   if(++LU.tick%8)return;
   const mean=ms=>{const r=LU.ring.filter(x=>now-x[0]<=ms);return r.length?r.reduce((a,x)=>a+x[1],0)/r.length:0};
   const lk=z=>z>1e-10?-0.691+10*Math.log10(z):-Infinity;
-  $('lufs').textContent='S '+luFmt(lk(mean(3000)))+' LUFS';$('lufs').title='Short-term '+luFmt(lk(mean(3000)))+' LUFS, momentary '+luFmt(lk(mean(400)))+' LUFS. Aim for about -14 for streaming.';
+  const sv=lk(mean(3000)),mv=lk(mean(400));
+  {const a=$('mLuS'),b=$('mLuM'),bar=$('mLuB');if(a){a.textContent=luFmt(sv);b.textContent=luFmt(mv);const z=!isFinite(sv)?'off':sv>-5?'hot':sv>-8?'loud':sv>-16?'ok':'low';a.parentNode.parentNode.dataset.z=z;bar.style.width=(isFinite(sv)?clamp((sv+36)/36,0,1)*100:0)+'%'}}
+  $('lufs').textContent='S '+luFmt(sv)+' LUFS';$('lufs').title='Short-term '+luFmt(lk(mean(3000)))+' LUFS, momentary '+luFmt(lk(mean(400)))+' LUFS. Aim for about -14 for streaming.';
 }
 
 /* --- offline loudness of a rendered buffer (ITU-R BS.1770: K-weighting, gating) --- */
