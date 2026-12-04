@@ -9463,9 +9463,12 @@ U.sm=v=>v<1?Math.round(v*1000)+' ms':v.toFixed(2)+' s';U.hzr=v=>v.toFixed(2)+' H
 
 /* Android app: the native engine (libloopengine.so) is reached through the LoopEngine plugin and looks to the page exactly like the desktop engine. */
 (function(){try{
-  const C=window.Capacitor;if(window.loopEngine||!C||!C.isNativePlatform||!C.isNativePlatform()||!C.registerPlugin)return;
-  const P=C.registerPlugin('LoopEngine'),ls=new Set();
-  P.addListener('msg',e=>{try{const m=JSON.parse(e.line);ls.forEach(f=>{try{f(m)}catch(x){}})}catch(x){}});
+  const C=window.Capacitor;if(window.loopEngine||!C||!C.isNativePlatform||!C.isNativePlatform())return;
+  // the page does not load Capacitor's JS runtime, so there is no registerPlugin: talk to the native side directly
+  const P=C.registerPlugin?C.registerPlugin('LoopEngine'):{
+    start:o=>C.nativePromise('LoopEngine','start',o||{}),send:o=>C.nativePromise('LoopEngine','send',o||{}),
+    addListener:(ev,cb)=>C.addListener('LoopEngine',ev,cb)},ls=new Set();
+  P.addListener('msg',e=>{try{const d=e&&e.line!==undefined?e:(e&&e.data)||{};const m=JSON.parse(d.line);ls.forEach(f=>{try{f(m)}catch(x){}})}catch(x){}});
   const api={available:true,android:true,
     start:async()=>{let r;try{r=await P.start()}catch(e){r={ok:false,error:String(e&&e.message||e)}}
       if(!r||!r.ok){api.available=false;api.error=(r&&r.error)||'no answer from the app';try{EB.paint()}catch(x){}try{toast('Native engine did not start: '+api.error)}catch(x){}}return r},     // no native engine here: the page keeps using the browser engine
