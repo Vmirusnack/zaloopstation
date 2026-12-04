@@ -9233,6 +9233,11 @@ bindRoll();bindSlicer();bind();bindExtras();renderAll();layoutBottom();loadSampl
     r.push(['Audio late (seen by the app)',DG.drops+' times'+(DG.drops?', worst '+Math.round(DG.dropWorst*1000)+' ms':'')]);
     r.push(['Page freezes',DG.stalls+' times'+(DG.stalls?', worst '+Math.round(DG.stallWorst)+' ms':'')]);
     r.push(['Drawing speed',DG.fps+' frames per second']);
+    {let en='not available here (the page plays everything itself)';
+     try{if(typeof EB!=='undefined'&&EB.avail()){const nat=S.tracks.filter(t=>EB.inProject(t)).length;
+       en=EB.ready()?('running · '+(EB.info.device||'?')+' · '+(EB.info.threads!==undefined?(EB.info.threads+1)+' CPU threads':'threads ?')+' · '+nat+' of '+S.tracks.length+' tracks play in it'):('not running'+(EB.err?': '+EB.err:''))}
+       else if(typeof window!=='undefined'&&window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform())en='this app has no native engine (install the latest APK from the app-latest release)'}catch(e){}
+     r.push(['Native engine',en])}
     r.push(['Voices','now '+voices.size+' · peak '+DG.peak+' · limit '+CAP+' · released by the limit '+DG.steals]);
     r.push(['Load (oscillators)','now '+wsum()+' · peak '+DG.wpeak+' · budget '+Math.round(bud)+' of '+BASE+' · unison ×'+LITE.u.toFixed(2)+' · lowered '+DG.gov+' times']);
     {const m={};voices.forEach(x=>{const k=x.__tr||'?';(m[k]=m[k]||[0,0]);m[k][0]++;m[k][1]+=x.__w===undefined?2:x.__w});
