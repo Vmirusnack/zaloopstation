@@ -9451,6 +9451,18 @@ const LSP=t=>{const o=t.ls=t.ls||{};o.p=o.p||{};return o};
 const lsFull=t=>Object.assign({},LS_DEF,LSP(t).p);
 U.sm=v=>v<1?Math.round(v*1000)+' ms':v.toFixed(2)+' s';U.hzr=v=>v.toFixed(2)+' Hz';
 
+/* Android app: the native engine (libloopengine.so) is reached through the LoopEngine plugin and looks to the page exactly like the desktop engine. */
+(function(){try{
+  const C=window.Capacitor;if(window.loopEngine||!C||!C.isNativePlatform||!C.isNativePlatform()||!C.registerPlugin)return;
+  const P=C.registerPlugin('LoopEngine'),ls=new Set();
+  P.addListener('msg',e=>{try{const m=JSON.parse(e.line);ls.forEach(f=>{try{f(m)}catch(x){}})}catch(x){}});
+  const api={available:true,android:true,
+    start:async()=>{let r;try{r=await P.start()}catch(e){r={ok:false,error:String(e&&e.message||e)}}
+      if(!r||!r.ok){api.available=false;try{EB.paint()}catch(x){}}return r},     // no native engine here: the page keeps using the browser engine
+    send:o=>{try{P.send({json:JSON.stringify(o)})}catch(e){}},
+    onMessage:f=>{ls.add(f);return()=>ls.delete(f)},status:async()=>({connected:true})};
+  window.loopEngine=api;
+}catch(e){}})();
 const EB={on:false,info:null,err:'',starting:false,dirty:false,last:'',peak:0,tbSent:['','','',''],lc:'',
   offset:(()=>{try{return +localStorage.getItem('loopstudio.lsoff')||0}catch(e){return 0}})()};
 EB.avail=()=>!!(window.loopEngine&&window.loopEngine.available);

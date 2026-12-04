@@ -1,0 +1,76 @@
+// g++ -O2 -std=c++17 -pthread host_test.cpp -o host_test && ./host_test
+#include "../Source/Host.h"
+#include <cstdio>
+
+static int fails = 0;
+#define CHECK(c, msg) do { if (!(c)) { std::printf("FAIL: %s\n", msg); ++fails; } else std::printf("ok:   %s\n", msg); } while (0)
+static double rms (const std::vector<float>& v, size_t a, size_t b) { double s = 0; for (size_t i = a; i < b && i < v.size(); ++i) s += (double) v[i] * v[i]; return std::sqrt (s / (double) (b - a)); }
+
+static std::string projectJson (int hardTracks)
+{
+    // the same shape the page sends (EB.build): hard synth tracks, a drum track, a Cosmix track, a send bus, master glue compressor
+    std::string notes = "["; for (int i = 0; i < 16; ++i) notes += std::string (i ? "," : "") + "[" + std::to_string (36 + (i % 5) * 3) + "," + std::to_string (i * 0.5) + ",0.4,0.9]"; notes += "]";
+    std::string t;
+    for (int i = 0; i < hardTracks; ++i)
+        t += std::string (i ? "," : "") + "{\"id\":" + std::to_string (10 + i) + ",\"name\":\"Hard \\u00e9 " + std::to_string (i) + "\",\"gain\":0.4,\"pan\":" + std::to_string ((i % 3 - 1) * 0.4)
+           + ",\"mute\":false,\"solo\":false,\"inst\":{\"type\":\"hard\",\"p\":{\"uni\":5,\"det\":18,\"wave\":\"saw\"}},\"clips\":[{\"start\":0,\"len\":32,\"notes\":" + notes + "}],\"fx\":[],\"sends\":{\"1\":0.3}}";
+    t += ",{\"id\":2,\"name\":\"Drums\",\"gain\":0.9,\"pan\":0,\"inst\":{\"type\":\"drums\",\"p\":{\"kit\":\"hard\"}},\"clips\":[{\"start\":0,\"len\":32,\"notes\":[[36,0,0.25,1],[42,0.5,0.1,0.8],[38,1,0.2,1]]}],\"fx\":[{\"type\":\"nothere\",\"on\":true,\"p\":{}}],\"sends\":{}}";
+    return "{\"cmd\":\"project\",\"project\":{\"bpm\":140,\"master\":0.9,\"loop\":{\"on\":true,\"start\":0,\"end\":8},\"tracks\":[" + t
+         + "],\"buses\":[{\"id\":1,\"name\":\"send\",\"gain\":0.8,\"pan\":0,\"mute\":false,\"fx\":[]}],\"masterFx\":[{\"type\":\"comp\",\"on\":true,\"p\":{\"thr\":-10,\"knee\":14,\"ratio\":3,\"att\":3,\"rel\":250}}]}}";
+}
+static void render (le::Host& h, int blocks, int n, std::vector<float>& L, std::vector<float>& R)
+{
+    L.assign ((size_t) blocks * n, 0.f); R = L;
+    for (int b = 0; b < blocks; ++b) h.renderer.process (L.data() + (size_t) b * n, R.data() + (size_t) b * n, n);
+}
+
+int main()
+{
+    // 1. JSON reader
+    {
+        le::Json j; const bool ok = le::JsonParser::parse (R"({"a":[1,-2.5e1,true,null,"x\né😀"],"b":{"c":false},"d":"3.5"})", j);
+        CHECK (ok && j.isObj() && j.get ("a")->a.size() == 5, "json: nested object and array parse");
+        CHECK (ok && j.get ("a")->a[1].num() == -25.0 && j.get ("a")->a[2].b, "json: numbers and booleans");
+        CHECK (ok && j.get ("a")->a[4].s == std::string ("x\n\xC3\xA9\xF0\x9F\x98\x80"), "json: escapes, \\u and surrogate pairs become UTF-8");
+        CHECK (ok && j.num ("d", 0) == 3.5 && ! j.get ("b")->boolean ("c", true) && j.num ("missing", 7) == 7, "json: defaults and numeric strings");
+        le::Json bad; CHECK (! le::JsonParser::parse ("{\"a\":", bad) && ! le::JsonParser::parse ("[1,2", bad) && ! le::JsonParser::parse ("{} x", bad), "json: broken input is rejected");
+        std::string deep (200, '['); CHECK (! le::JsonParser::parse (deep, bad), "json: absurd nesting is rejected");
+    }
+    // 2. base64
+    {
+        std::vector<unsigned char> o; const bool ok = le::base64Decode ("AAECAwQF", o);
+        CHECK (ok && o.size() == 6 && o[0] == 0 && o[5] == 5, "base64 decodes");
+        CHECK (! le::base64Decode ("AA$A", o), "base64 rejects bad characters");
+    }
+    // 3. the page's project plays, with the same behaviour as the desktop engine
+    {
+        le::Host h; h.renderer.prepare (48000, 512);
+        const std::string reply = h.handle (projectJson (2));
+        CHECK (reply.find ("\"unsupported\"") != std::string::npos && reply.find ("nothere") != std::string::npos, "unknown effect is reported as unsupported");
+        CHECK (h.handle ("{\"cmd\":\"hello\"}").find ("\"t\":\"hello\"") != std::string::npos, "hello answers");
+        h.handle ("{\"cmd\":\"play\",\"delayMs\":0}");
+        std::vector<float> L, R; render (h, 300, 256, L, R);
+        CHECK (rms (L, 1000, 20000) > 0.01, "project from JSON is audible");
+        CHECK (h.stateLine().find ("\"playing\":true") != std::string::npos, "state line says playing");
+        h.handle ("{\"cmd\":\"stop\"}"); render (h, 4, 256, L, R);
+        CHECK (h.stateLine().find ("\"playing\":false") != std::string::npos, "state line says stopped after stop");
+    }
+    // 4. several worker threads give exactly the same samples
+    {
+        std::vector<float> A, Ar, B, Br;
+        { le::Host h; h.renderer.setThreads (0); h.renderer.prepare (48000, 512); h.handle (projectJson (8)); h.handle ("{\"cmd\":\"play\"}"); render (h, 400, 256, A, Ar); }
+        { le::Host h; h.renderer.setThreads (3); h.renderer.prepare (48000, 512); h.handle (projectJson (8)); h.handle ("{\"cmd\":\"play\"}"); render (h, 400, 256, B, Br); }
+        CHECK (A == B && Ar == Br && rms (A, 5000, 30000) > 0.01, "host project: 3 workers = 1 thread, sample for sample");
+    }
+    // 5. live notes and bad commands do not crash
+    {
+        le::Host h; h.renderer.prepare (48000, 512); h.handle (projectJson (1));
+        h.handle ("{\"cmd\":\"note\",\"track\":10,\"pitch\":48,\"vel\":1,\"on\":true}");
+        std::vector<float> L, R; render (h, 40, 256, L, R);
+        CHECK (rms (L, 2000, 9000) > 0.005, "live note sounds");
+        h.handle ("garbage"); h.handle ("{\"cmd\":\"nope\"}"); h.handle ("{\"cmd\":\"project\",\"project\":5}"); h.handle ("{\"cmd\":\"wavetable\",\"slot\":9,\"data\":\"AAAA\"}");
+        CHECK (true, "garbage commands are ignored");
+    }
+    std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
+    return fails ? 1 : 0;
+}
