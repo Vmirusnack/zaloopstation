@@ -91,6 +91,13 @@ jobs:
           cp -r resources/res/. android/app/src/main/res/
           rm -f android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml android/app/src/main/res/drawable/ic_launcher_background.xml
           ls android/app/src/main/res/mipmap-xxxhdpi
+      - name: App version
+        run: |
+          V=$(node -p "require('../desktop/package.json').version")
+          IFS=. read MA MI PA <<< "$V"
+          CODE=$((MA*10000 + MI*100 + PA))
+          sed -i "s/versionCode [0-9]*/versionCode $CODE/; s/versionName \"[^\"]*\"/versionName \"$V\"/" android/app/build.gradle
+          grep -n "versionCode\|versionName" android/app/build.gradle
       - name: Add the native engine to the app
         run: |
           mkdir -p android/app/src/main/java/com/loopstudio/app
@@ -165,11 +172,28 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: files
           merge-multiple: true
       - run: ls -la files
+      - name: Version and release notes
+        id: ver
+        run: |
+          V=$(node -p "require('./app/desktop/package.json').version")
+          echo "v=$V" >> "$GITHUB_OUTPUT"
+          # the notes of this version from CHANGELOG.md
+          awk -v v="$V" '$0 ~ "^## "v" " {p=1; next} /^## / {p=0} p' CHANGELOG.md > notes.md
+          { echo "Downloads: Windows .exe (installer or portable), macOS .dmg, Android .apk (zaloopstation.apk)."; echo; cat notes.md; } > release-notes.md
+          cat release-notes.md
+      - name: Numbered release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.v }}
+          name: zaloopstation ${{ steps.ver.outputs.v }}
+          body_path: release-notes.md
+          files: files/*
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: app-latest

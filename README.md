@@ -9,6 +9,8 @@ A DAW for hardcore, hardstyle, uptempo, frenchcore and techno, plus a wavetable 
 
 Open the **Actions** tab, pick a finished run and download the files from **Artifacts**.
 
+Every version has its own page under **Releases** (for example `v1.1.0`) with the downloads and the list of changes; the same notes are in [CHANGELOG.md](CHANGELOG.md). The release `app-latest` always holds the newest build.
+
 ## Updating the app
 `app/www/index.html` is the whole DAW. Replace it with a new version and push: the apps are rebuilt automatically.
 

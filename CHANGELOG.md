@@ -1,0 +1,22 @@
+# Changelog
+
+## 1.1.0 (2026-12-04)
+
+### Sound engine
+- **Native multi-core engine.** Loop Engine renders tracks on several CPU cores (a worker pool next to the audio thread). The result is sample-for-sample identical to the single-thread render. `--threads N` sets the number of workers.
+- **Android native engine.** The same engine runs in the Android app (`libloopengine.so`, AAudio output). Its audio and worker threads are pinned to the fast CPU cores, with denormals flushed to zero. If it cannot start, the app falls back to the browser engine and says why in *Sound health*.
+- New native effects: **OTT** and **Moog Ladder**. The engine tells the page which effects it has; a track that uses an effect the engine lacks (Harmonic Distortion, Rumble, Key Harmonizer, Autotune, Pro EQ) stays in the page with its full sound.
+- The engine starts as soon as the project has a track it plays, not at the first play.
+
+### Phone performance (browser engine)
+- Voice limit based on the real cost (oscillators), not the number of voices. Drum hits are no longer counted as heavy voices or cut by the limit.
+- The app lowers unison by itself when the sound falls behind, and raises it again when things are calm.
+- *Sound health* ignores false "audio late" and "page froze" values caused by the page being suspended, and shows the native engine status, the load and the heaviest tracks.
+
+### App
+- Renamed to **zaloopstation**, new logo and icons for Windows, macOS and Android.
+- Neon style is the default; themes and new-project settings moved to *Appearance*. Neon level meters, LUFS readout on the master strip, Cosmix phone layout, Library with Project audio and collapsible categories, 17 fonts.
+- Freeze and Bounce in Place.
+
+## 1.0.0
+First installable build: Windows, macOS and Android apps.
