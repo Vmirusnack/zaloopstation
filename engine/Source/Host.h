@@ -112,6 +112,8 @@ public:
     std::atomic<int> nTracks { 0 };
     std::string version = "0.2.0";
 
+    static std::string fxListJson() { std::string o = "["; for (size_t i = 0; i < fxSupported().size(); ++i) o += (i ? "," : "") + jsonQuote (fxSupported()[i]); return o + "]"; }
+
     // called by the platform layer before the sound card starts; keeps the project the page sent
     void prepare (double sampleRate, int maxBlock)
     {
@@ -130,7 +132,7 @@ public:
         if (cmd == "hello")
             return "{\"t\":\"hello\",\"engine\":\"LoopEngine\",\"version\":" + jsonQuote (version) + ",\"device\":" + jsonQuote (dev.name)
                  + ",\"threads\":" + std::to_string (r.threads()) + ",\"sampleRate\":" + jsonNum (dev.sampleRate) + ",\"buffer\":" + std::to_string (dev.buffer)
-                 + ",\"latencyMs\":" + jsonNum (dev.latencyMs) + "}\n";
+                 + ",\"latencyMs\":" + jsonNum (dev.latencyMs) + ",\"fx\":" + fxListJson() + "}\n";
         if (cmd == "project")
         {
             std::vector<std::string> un;

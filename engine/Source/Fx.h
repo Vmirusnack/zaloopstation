@@ -14,7 +14,7 @@ namespace le
 {
 constexpr double kPiD = 3.14159265358979323846;
 
-enum class FxType { None, Eq, Comp, Delay, Limiter, Filter, Reverb, Chorus, Phaser, Trem, Dist };
+enum class FxType { None, Eq, Comp, Delay, Limiter, Filter, Reverb, Chorus, Phaser, Trem, Dist, Ott, Ladder };
 
 struct PDef { const char* k; float def; };
 
@@ -30,21 +30,30 @@ inline const std::vector<PDef>& fxDefs (FxType t)
         cho { { "rate", 0.8f }, { "depth", 0.5f }, { "mix", 0.5f } },
         pha { { "rate", 0.4f }, { "depth", 0.7f }, { "mix", 0.6f } },
         tre { { "rate", 5 }, { "depth", 0.6f } },
-        dis { { "drive", 12 }, { "tone", 5000 }, { "mix", 1 } };
+        dis { { "drive", 12 }, { "tone", 5000 }, { "mix", 1 } },
+        ott { { "depth", 0.7f }, { "time", 0.5f }, { "up", 1 }, { "down", 1 }, { "low", 0 }, { "mid", 0 }, { "high", 0 }, { "inG", 0 }, { "outG", 0 }, { "mix", 1 } },
+        lad { { "mode", 0 }, { "cut", 800 }, { "res", 0.4f }, { "drive", 6 }, { "env", 0 }, { "lfoR", 1 }, { "lfoD", 0 }, { "mix", 1 } };
     switch (t)
     {
         case FxType::Eq: return eq; case FxType::Comp: return comp; case FxType::Delay: return delay; case FxType::Limiter: return lim;
         case FxType::Filter: return filt; case FxType::Reverb: return rev; case FxType::Chorus: return cho; case FxType::Phaser: return pha;
-        case FxType::Trem: return tre; case FxType::Dist: return dis; default: return none;
+        case FxType::Trem: return tre; case FxType::Dist: return dis; case FxType::Ott: return ott; case FxType::Ladder: return lad; default: return none;
     }
 }
 
 inline FxType fxTypeFromName (const std::string& n)
 {
     static const struct { const char* n; FxType t; } m[] = { { "eq", FxType::Eq }, { "comp", FxType::Comp }, { "delay", FxType::Delay }, { "limiter", FxType::Limiter }, { "filter", FxType::Filter },
-        { "reverb", FxType::Reverb }, { "chorus", FxType::Chorus }, { "phaser", FxType::Phaser }, { "trem", FxType::Trem }, { "dist", FxType::Dist } };
+        { "reverb", FxType::Reverb }, { "chorus", FxType::Chorus }, { "phaser", FxType::Phaser }, { "trem", FxType::Trem }, { "dist", FxType::Dist }, { "ott", FxType::Ott }, { "ladder", FxType::Ladder } };
     for (auto& e : m) if (n == e.n) return e.t;
     return FxType::None;
+}
+
+// the effect names the engine can run (sent to the page in the hello message, so the page keeps tracks with other effects in its own audio)
+inline const std::vector<std::string>& fxSupported()
+{
+    static const std::vector<std::string> v = { "eq", "comp", "delay", "limiter", "filter", "reverb", "chorus", "phaser", "trem", "dist", "ott", "ladder" };
+    return v;
 }
 
 struct FxSpec
@@ -58,6 +67,7 @@ struct FxSpec
     {
         if (type == FxType::Filter && key == "mode") { v[0] = s == "highpass" ? 1.0f : s == "bandpass" ? 2.0f : 0.0f; return true; }
         if (type == FxType::Comp && key == "style") { static const char* o[] = { "clean", "classic", "opto", "vocal", "mastering", "bus", "punch", "pumping" }; for (int i = 0; i < 8; ++i) if (s == o[i]) { v[10] = (float) i; return true; } return false; }
+        if (type == FxType::Ladder && key == "mode") { static const char* o[] = { "LP 24 (Moog)", "LP 18 (Acid)", "LP 12", "BP", "HP 24" }; for (int i = 0; i < 5; ++i) if (s == o[i]) { v[0] = (float) i; return true; } return false; }
         if (type == FxType::Comp && key == "auto") { v[11] = s == "on" ? 1.0f : 0.0f; return true; }
         return false;
     }
@@ -354,6 +364,99 @@ private:
     Biquad lp;
 };
 
+
+// ---- OTT: three-band upward and downward compressor (same maths as the page's ls-ott worklet) ----------------------------
+// Splits at 88 Hz and 2.5 kHz (4th-order Linkwitz-Riley, the bands add up to the input), then in every band lifts what is quiet and pulls down what is loud.
+class OttFx : public Fx
+{
+public:
+    void prepare (double s) override { Fx::prepare (s); x1 = mk (88.0); x2 = mk (2500.0); std::memset (st, 0, sizeof st); env[0] = env[1] = env[2] = 0; }
+    void process (float* L, float* R, int n, const FxSpec& p) override
+    {
+        static const double TH[3][2] = { { -18, -36 }, { -20, -38 }, { -24, -42 } }, TF[3] = { 1.6, 1.0, 0.6 };
+        const double depth = p.v[0], upA = depth * p.v[2], dnA = depth * p.v[3], sD = dnA * 0.85, sU = upA * 0.8, maxUp = upA * 24.0;
+        const double ta = 0.0005 + p.v[1] * 0.03, tr = 0.03 + p.v[1] * 0.4;
+        double ca[3], cr[3];
+        for (int b = 0; b < 3; ++b) { ca[b] = std::exp (-1.0 / (ta * TF[b] * sr)); cr[b] = std::exp (-1.0 / (tr * TF[b] * sr)); }
+        const double gn[3] = { dbToLin (p.v[4]), dbToLin (p.v[5]), dbToLin (p.v[6]) }, ig = dbToLin (p.v[7]), og = dbToLin (p.v[8]), mix = p.v[9];
+        double bl[3], br[3];
+        for (int i = 0; i < n; ++i)
+        {
+            for (int c = 0; c < 2; ++c)
+            {
+                const double x = (c ? R[i] : L[i]) * ig; double* s = st[c];
+                const double lo = lp (x1, x, s, 0), rest = x - lo, mi = lp (x2, rest, s, 4), hi = rest - mi;
+                double* o = c ? br : bl; o[0] = lo; o[1] = mi; o[2] = hi;
+            }
+            double g[3];
+            for (int b = 0; b < 3; ++b)
+            {
+                const double pw = (bl[b] * bl[b] + br[b] * br[b]) * 0.5; double e = env[b];
+                e = pw > e ? pw + (e - pw) * ca[b] : pw + (e - pw) * cr[b]; env[b] = e;
+                const double lv = 10.0 * std::log10 (e + 1e-12); double gd = 0;
+                if (lv > TH[b][0]) gd = -(lv - TH[b][0]) * sD;
+                else if (lv < TH[b][1]) { gd = std::min (maxUp, (TH[b][1] - lv) * sU); gd *= std::max (0.0, std::min (1.0, (lv + 80.0) / 10.0)); }
+                g[b] = std::exp (gd * 0.11512925464970229) * gn[b];
+            }
+            const double wl = (bl[0] * g[0] + bl[1] * g[1] + bl[2] * g[2]) * og, wr = (br[0] * g[0] + br[1] * g[1] + br[2] * g[2]) * og;
+            L[i] = (float) std::clamp (L[i] * (1.0 - mix) + wl * mix, -4.0, 4.0);
+            R[i] = (float) std::clamp (R[i] * (1.0 - mix) + wr * mix, -4.0, 4.0);
+        }
+    }
+private:
+    struct X { double b0, b1, b2, a1, a2; };
+    X mk (double f) const { const double w = std::tan (kPiD * std::min (f, sr * 0.45) / sr), k = 1.41421356237309505, nn = 1.0 / (1.0 + k * w + w * w); return { w * w * nn, 2 * w * w * nn, w * w * nn, 2 * (w * w - 1) * nn, (1 - k * w + w * w) * nn }; }
+    static double lp (const X& c, double x, double* s, int o)
+    {
+        const double y = c.b0 * x + s[o]; s[o] = c.b1 * x - c.a1 * y + s[o + 1]; s[o + 1] = c.b2 * x - c.a2 * y;
+        const double y2 = c.b0 * y + s[o + 2]; s[o + 2] = c.b1 * y - c.a1 * y2 + s[o + 3]; s[o + 3] = c.b2 * y - c.a2 * y2; return y2;
+    }
+    X x1 {}, x2 {}; double st[2][8] {}; double env[3] {};
+};
+
+// ---- Moog ladder filter (same maths as the page's ls-ladder worklet): four one-pole stages with tanh-like saturation and global feedback, 2x oversampled ---
+class LadderFx : public Fx
+{
+public:
+    void process (float* L, float* R, int n, const FxSpec& p) override
+    {
+        const double mode = p.v[0], cutHz = p.v[1], res = p.v[2], dr = dbToLin (p.v[3]), envAmt = p.v[4], lfoR = p.v[5], lfoD = p.v[6], mix = p.v[7];
+        double e = env; const double ea = std::exp (-1.0 / (0.003 * sr)), er = std::exp (-1.0 / (0.12 * sr));
+        for (int i = 0; i < n; ++i) { const double a = std::max (std::fabs ((double) L[i]), std::fabs ((double) R[i])); e = a > e ? a + (e - a) * ea : a + (e - a) * er; }
+        env = e; ph += lfoR * n / sr; ph -= std::floor (ph);
+        const double oct = envAmt * std::min (1.0, e * 2.5) * 4.0 + std::sin (2.0 * kPiD * ph) * lfoD * 2.0;
+        const double cut = std::min (std::min (18000.0, 0.45 * sr), std::max (20.0, cutHz * std::pow (2.0, oct)));
+        const double g1 = std::min (0.92, 1.0 - std::exp (-2.0 * kPiD * cut / (2.0 * sr)));
+        if (g0 < 0) g0 = g1;
+        const double ga = g0; g0 = g1;
+        const int md = (int) mode;
+        const double k = (md == 1 ? 3.7 : 4.1) * res, mk = md >= 3 ? 1.0 : 1.0 + res * (md == 1 ? 0.55 : 0.4), norm = 1.0 / std::max (1.0, dr * 0.6);
+        for (int c = 0; c < 2; ++c)
+        {
+            float* x = c ? R : L; double* S = s[c];
+            double s0 = S[0], s1 = S[1], s2 = S[2], s3 = S[3], xp = xpv[c];
+            double t0 = sat (s0), t1 = sat (s1), t2 = sat (s2), t3 = sat (s3);
+            for (int i = 0; i < n; ++i)
+            {
+                const double g = ga + (g1 - ga) * (i + 1) / n, xin = (double) x[i] * dr;
+                for (int q = 0; q < 2; ++q)
+                {
+                    const double xi = q ? xin : (xin + xp) * 0.5, u = sat ((md == 1 ? xi * 1.1 : xi) - k * s3);
+                    s0 += g * (u - t0); t0 = sat (s0); s1 += g * (t0 - t1); t1 = sat (s1); s2 += g * (t1 - t2); t2 = sat (s2); s3 += g * (t2 - t3); t3 = sat (s3);
+                }
+                xp = xin;
+                double w;
+                switch (md) { case 0: w = s3; break; case 1: w = s2 + (s3 - s2) * 0.4; break; case 2: w = s1; break; case 3: w = 1.2 * (s1 - s3); break; default: w = xin - 4 * s0 + 6 * s1 - 4 * s2 + s3; }
+                x[i] = (float) (x[i] * (1.0 - mix) + w * mk * mix * norm);
+            }
+            S[0] = std::fabs (s0) < 1e-15 ? 0 : s0; S[1] = std::fabs (s1) < 1e-15 ? 0 : s1; S[2] = std::fabs (s2) < 1e-15 ? 0 : s2; S[3] = std::fabs (s3) < 1e-15 ? 0 : s3; xpv[c] = xp;
+        }
+    }
+private:
+    static double sat (double x) { x = x < -3 ? -3 : x > 3 ? 3 : x; return x * (27 + x * x) / (27 + 9 * x * x); }
+    double s[2][4] {}; double xpv[2] {}; double env = 0, ph = 0, g0 = -1;
+};
+
 inline std::shared_ptr<Fx> makeFx (FxType t, double sr)
 {
     std::shared_ptr<Fx> f;
@@ -362,7 +465,7 @@ inline std::shared_ptr<Fx> makeFx (FxType t, double sr)
         case FxType::Eq: f = std::make_shared<EqFx>(); break; case FxType::Comp: f = std::make_shared<CompFx>(); break; case FxType::Delay: f = std::make_shared<DelayFx>(); break;
         case FxType::Limiter: f = std::make_shared<LimiterFx>(); break; case FxType::Filter: f = std::make_shared<FilterFx>(); break; case FxType::Reverb: f = std::make_shared<ReverbFx>(); break;
         case FxType::Chorus: f = std::make_shared<ChorusFx>(); break; case FxType::Phaser: f = std::make_shared<PhaserFx>(); break; case FxType::Trem: f = std::make_shared<TremFx>(); break;
-        case FxType::Dist: f = std::make_shared<DistFx>(); break; default: return nullptr;
+        case FxType::Dist: f = std::make_shared<DistFx>(); break; case FxType::Ott: f = std::make_shared<OttFx>(); break; case FxType::Ladder: f = std::make_shared<LadderFx>(); break; default: return nullptr;
     }
     f->prepare (sr);
     return f;

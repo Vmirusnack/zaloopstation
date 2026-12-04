@@ -73,10 +73,28 @@ int main()
     // Tremolo at depth 1 goes to silence
     { auto a = run (FxType::Trem, sine (440, 0.5, N), [] (FxSpec& p) { p.setNum ("depth", 1); p.setNum ("rate", 5); });
       double mn = 1; for (int i = 0; i + 200 < N; i += 200) mn = std::min (mn, peak (a, i, i + 200)); check (mn < 0.05, "Tremolo: depth 1 reaches silence"); }
+    // OTT: quiet material is lifted, loud material is pulled down, mix 0 and depth 0 leave the sound alone
+    { auto q = run (FxType::Ott, sine (1000, 0.0005, N * 2), [] (FxSpec&) {});
+      auto lo = run (FxType::Ott, sine (1000, 0.9, N * 2), [] (FxSpec&) {});
+      check (rms (q, 60000, N * 2) > rms (sine (1000, 0.0005, N * 2), 60000, N * 2) * 3, "OTT: a quiet signal is raised");
+      check (rms (lo, 60000, N * 2) < rms (sine (1000, 0.9, N * 2), 60000, N * 2) * 0.8, "OTT: a loud signal is pulled down");
+      auto dry = run (FxType::Ott, sine (1000, 0.3, N), [] (FxSpec& p) { p.setNum ("mix", 0); });
+      check (std::fabs (rms (dry, 24000, N) - rms (sine (1000, 0.3, N), 24000, N)) < 1e-4, "OTT: mix 0 passes the sound unchanged");
+      auto flat = run (FxType::Ott, sine (1000, 0.3, N), [] (FxSpec& p) { p.setNum ("depth", 0); });
+      check (std::fabs (rms (flat, 24000, N) - rms (sine (1000, 0.3, N), 24000, N)) < 0.005, "OTT: depth 0 keeps the level (bands add up)"); }
+    // Moog ladder: low-pass modes cut highs, the high-pass mode cuts lows, resonance rings at the cutoff
+    { auto a = run (FxType::Ladder, sine (8000, 0.3, N), [] (FxSpec& p) { p.setNum ("cut", 500); p.setNum ("drive", 0); });
+      check (db (rms (a, 24000, N) / rms (sine (8000, 0.3, N), 24000, N)) < -30, "Ladder: 24 dB low-pass at 500 Hz cuts 8 kHz by more than 30 dB");
+      auto lo = run (FxType::Ladder, sine (100, 0.3, N), [] (FxSpec& p) { p.setNum ("cut", 2000); p.setNum ("drive", 0); p.setNum ("res", 0); });
+      check (db (rms (lo, 24000, N) / rms (sine (100, 0.3, N), 24000, N)) > -3.5, "Ladder: a tone far below the cutoff passes");
+      auto hp = run (FxType::Ladder, sine (100, 0.3, N), [] (FxSpec& p) { p.setStr ("mode", "HP 24"); p.setNum ("cut", 3000); p.setNum ("drive", 0); p.setNum ("res", 0); });
+      check (db (rms (hp, 24000, N) / rms (sine (100, 0.3, N), 24000, N)) < -30, "Ladder: HP 24 cuts a 100 Hz tone with cutoff at 3 kHz");
+      auto dry = run (FxType::Ladder, sine (1000, 0.3, N), [] (FxSpec& p) { p.setNum ("mix", 0); });
+      check (std::fabs (rms (dry, 24000, N) - rms (sine (1000, 0.3, N), 24000, N)) < 1e-4, "Ladder: mix 0 passes the sound unchanged"); }
     // every effect: noise in, finite and bounded out, even with extreme settings
     { std::mt19937 g (9); std::uniform_real_distribution<float> d (-1.0f, 1.0f); std::vector<float> in (N); for (auto& x : in) x = d (g);
       bool ok = true;
-      for (FxType t : { FxType::Eq, FxType::Comp, FxType::Delay, FxType::Limiter, FxType::Filter, FxType::Reverb, FxType::Chorus, FxType::Phaser, FxType::Trem, FxType::Dist })
+      for (FxType t : { FxType::Eq, FxType::Comp, FxType::Delay, FxType::Limiter, FxType::Filter, FxType::Reverb, FxType::Chorus, FxType::Phaser, FxType::Trem, FxType::Dist, FxType::Ott, FxType::Ladder })
       {
           auto o = run (t, in, [] (FxSpec& p) { for (auto& x : p.v) x = x; });
           for (float x : o) if (! std::isfinite (x) || std::fabs (x) > 20.0f) { ok = false; std::printf ("   unstable type %d\n", (int) t); break; }

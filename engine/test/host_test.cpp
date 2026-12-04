@@ -48,6 +48,7 @@ int main()
         const std::string reply = h.handle (projectJson (2));
         CHECK (reply.find ("\"unsupported\"") != std::string::npos && reply.find ("nothere") != std::string::npos, "unknown effect is reported as unsupported");
         CHECK (h.handle ("{\"cmd\":\"hello\"}").find ("\"t\":\"hello\"") != std::string::npos, "hello answers");
+        { const auto hi = h.handle ("{\"cmd\":\"hello\"}"); CHECK (hi.find ("\"fx\":[") != std::string::npos && hi.find ("\"ott\"") != std::string::npos && hi.find ("\"ladder\"") != std::string::npos, "hello lists the effects the engine can run"); }
         h.handle ("{\"cmd\":\"play\",\"delayMs\":0}");
         std::vector<float> L, R; render (h, 300, 256, L, R);
         CHECK (rms (L, 1000, 20000) > 0.01, "project from JSON is audible");
