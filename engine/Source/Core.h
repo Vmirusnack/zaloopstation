@@ -5,7 +5,10 @@
 #include "../../synth/Source/Dsp.h"
 #include "Fx.h"
 #include "Inst.h"
+#include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -13,12 +16,120 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+ #include <intrin.h>
+#endif
+
 namespace le
 {
+inline void cpuRelax()
+{
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+    _mm_pause();
+#elif defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#elif defined(__aarch64__)
+    __asm__ __volatile__ ("yield");
+#else
+    std::this_thread::yield();
+#endif
+}
+
+// A small pool of worker threads for the audio thread. run (count, f) calls f (0) .. f (count - 1) spread over the workers AND the calling thread,
+// and returns when all of them are done. Tasks are claimed one by one, so a worker that wakes up late simply gets fewer tasks; the caller never waits
+// for a worker that has not started. Nothing is locked or allocated on the audio thread, except waking workers that went to sleep after a pause.
+class WorkPool
+{
+public:
+    ~WorkPool() { stop(); }
+    static inline void (*workerInit)() = nullptr;      // optional: called on every worker thread when it starts (priority, name)
+    void start (int n)
+    {
+        stop();
+        if (n <= 0) return;
+        quit.store (false);
+        for (int i = 0; i < n; ++i) th.emplace_back ([this] { if (workerInit) workerInit(); loop(); });
+    }
+    void stop()
+    {
+        if (th.empty()) return;
+        { std::lock_guard<std::mutex> lk (m); quit.store (true); }
+        ticket.fetch_add (1ull << 32);
+        cv.notify_all();
+        for (auto& t : th) t.join();
+        th.clear();
+    }
+    int size() const { return (int) th.size(); }
+
+    template <class F> void run (int count, F& f)
+    {
+        if (count <= 0) return;
+        auto tramp = [] (void* c, int i) { (*static_cast<F*> (c)) (i); };
+        const unsigned g = ++genCtr;
+        ticket.store (((uint64_t) g << 32) | kClosed, std::memory_order_release);          // closed while the job is being set up
+        cnt.store (count, std::memory_order_relaxed); fn.store (+tramp, std::memory_order_relaxed); ctx.store (&f, std::memory_order_relaxed);
+        remaining.store (count, std::memory_order_relaxed);
+        ticket.store ((uint64_t) g << 32, std::memory_order_release);                       // open: tasks 0, 1, 2 ... can be claimed
+        if (sleepers.load() > 0) { { std::lock_guard<std::mutex> lk (m); } cv.notify_all(); }
+        work (g);
+        for (int spin = 0; remaining.load (std::memory_order_acquire) > 0; ++spin) { if (spin < 2000) cpuRelax(); else std::this_thread::yield(); }
+    }
+
+private:
+    static constexpr uint32_t kClosed = 0xFFFFFFFFu;
+    void work (unsigned g)
+    {
+        for (;;)
+        {
+            uint64_t t = ticket.load (std::memory_order_acquire);
+            if ((unsigned) (t >> 32) != g) return;
+            const uint32_t idx = (uint32_t) t;
+            if (idx == kClosed) { cpuRelax(); continue; }
+            if ((int) idx >= cnt.load (std::memory_order_relaxed)) return;
+            auto f = fn.load (std::memory_order_relaxed); void* c = ctx.load (std::memory_order_relaxed);
+            if (ticket.compare_exchange_weak (t, t + 1, std::memory_order_acq_rel, std::memory_order_acquire))
+            { f (c, (int) idx); remaining.fetch_sub (1, std::memory_order_acq_rel); }
+        }
+    }
+    void loop()
+    {
+        unsigned seen = (unsigned) (ticket.load() >> 32);
+        for (;;)
+        {
+            unsigned g; int spins = 0;
+            for (;;)
+            {
+                if (quit.load()) return;
+                g = (unsigned) (ticket.load (std::memory_order_acquire) >> 32);
+                if (g != seen) break;
+                if (++spins < 400) cpuRelax();
+                else if (spins < 700) std::this_thread::yield();
+                else
+                {
+                    std::unique_lock<std::mutex> lk (m);
+                    sleepers.fetch_add (1);
+                    cv.wait (lk, [&] { return quit.load() || (unsigned) (ticket.load() >> 32) != seen; });
+                    sleepers.fetch_sub (1);
+                    spins = 0;
+                }
+            }
+            seen = g; work (g);
+        }
+    }
+    std::vector<std::thread> th;
+    std::atomic<uint64_t> ticket { 0 };                 // high 32 bits: job number, low 32 bits: next task (kClosed while being set up)
+    std::atomic<int> cnt { 0 }, remaining { 0 }, sleepers { 0 };
+    std::atomic<void (*) (void*, int)> fn { nullptr }; std::atomic<void*> ctx { nullptr };
+    std::atomic<bool> quit { false };
+    std::mutex m; std::condition_variable cv;
+    unsigned genCtr = 0;
+};
+
 struct Note { double start = 0, len = 1; int pitch = 60; float vel = 0.8f; };   // beats, start relative to the clip
 struct Clip { double start = 0, len = 4; std::vector<Note> notes; };            // beats
 struct Track
@@ -97,7 +208,12 @@ class Renderer
 public:
     static constexpr int kMaxTracks = 256, kMaxBuses = 32;
 
-    Renderer() : tables (std::make_shared<ls::Tables>()) {}
+    Renderer() : tables (std::make_shared<ls::Tables>()) { for (int i = 0; i < kMaxTracks; ++i) order[i] = i; }
+
+    // Worker threads that help the audio thread render the tracks in parallel (0 = everything on the audio thread, as before).
+    // Call before the audio starts. Each track keeps its own state, so the sound is bit-for-bit the same with any number of threads.
+    void setThreads (int n) { workers.start (std::max (0, std::min (n, 16))); }
+    int threads() const { return workers.size(); }
 
     void prepare (double sampleRate, int maxBlock)
     {
@@ -203,6 +319,7 @@ public:
         {
             if (cur != nullptr && pl != nullptr && cur->spb != pl->spb) pos = (int64_t) std::llround ((double) pos / cur->spb * pl->spb);
             cur = pl; for (auto& s : sm) s = {}; for (auto* b : pl->brt) b->sm = {};
+            for (int i = 0; i < kMaxTracks; ++i) { order[i] = i; cost[i] = 0.0f; }
         }
         if (cur == nullptr) { std::memset (L, 0, sizeof (float) * (size_t) n); std::memset (R, 0, sizeof (float) * (size_t) n); return; }
         const Plan& P = *cur;
@@ -314,26 +431,50 @@ private:
     void renderSegment (const Plan& P, bool anySolo, int off, int seg, bool adv)
     {
         const int64_t p0 = pos, p1 = pos + seg;
-        for (size_t ti = 0; ti < P.rt.size(); ++ti)
+        const int nt = (int) P.rt.size();
+        // 1. every track makes its own sound: notes, instrument, inserts. Tracks do not touch each other here, so they can run on several cores.
+        auto renderTrack = [&] (int ti)
         {
-            const Track& t = P.proj.tracks[ti];
-            TrackRt& rt = *P.rt[ti];
+            const Track& t = P.proj.tracks[(size_t) ti];
+            TrackRt& rt = *P.rt[(size_t) ti];
             float* tl = rt.sl.data(); float* tr = rt.sr_.data();
             int c = 0;
             if (adv)
             {
-                const auto& ev = P.ev[ti];
+                const auto& ev = P.ev[(size_t) ti];
                 auto it = std::lower_bound (ev.begin(), ev.end(), p0, [] (const Ev& e, int64_t s) { return e.sample < s; });
                 for (; it != ev.end() && it->sample < p1; ++it)
                 {
                     const int at = (int) (it->sample - p0);
-                    if (at > c) { trkRender (P, ti, tl + c, tr + c, at - c); c = at; }
-                    if (it->on) trkOn (P, ti, it->pitch, it->vel); else trkOff (P, ti, it->pitch);
+                    if (at > c) { trkRender (P, (size_t) ti, tl + c, tr + c, at - c); c = at; }
+                    if (it->on) trkOn (P, (size_t) ti, it->pitch, it->vel); else trkOff (P, (size_t) ti, it->pitch);
                 }
             }
-            if (seg > c) trkRender (P, ti, tl + c, tr + c, seg - c);
-            runChain (P.tfx[ti], t.fx, tl, tr, seg);
+            if (seg > c) trkRender (P, (size_t) ti, tl + c, tr + c, seg - c);
+            runChain (P.tfx[(size_t) ti], t.fx, tl, tr, seg);
+        };
+        if (workers.size() > 0 && nt >= 3)
+        {
+            // heaviest tracks first (measured last time), so no core is left holding one big track at the end
+            auto task = [&] (int k)
+            {
+                const int ti = order[k];
+                const auto t0 = std::chrono::steady_clock::now();
+                renderTrack (ti);
+                const float us = (float) std::chrono::duration_cast<std::chrono::microseconds> (std::chrono::steady_clock::now() - t0).count();
+                cost[ti] += (us - cost[ti]) * 0.1f;
+            };
+            workers.run (nt, task);
+            if ((++segCount & 63u) == 0) std::sort (order, order + nt, [this] (int a, int b) { return cost[a] > cost[b]; });
+        }
+        else for (int ti = 0; ti < nt; ++ti) renderTrack (ti);
 
+        // 2. fader, pan, sends and meters, in track order (the sum is always added up in the same order)
+        for (int ti = 0; ti < nt; ++ti)
+        {
+            const Track& t = P.proj.tracks[(size_t) ti];
+            TrackRt& rt = *P.rt[(size_t) ti];
+            const float* tl = rt.sl.data(); const float* tr = rt.sr_.data();
             // fader and pan (constant power, -3 dB at the centre like Logic), smoothed per sample
             const bool audible = ! t.mute && (! anySolo || t.solo);
             const double a = (std::clamp ((double) t.pan, -1.0, 1.0) + 1.0) * ls::kPi * 0.25;
@@ -346,7 +487,7 @@ private:
                 s.gl += (tgl - s.gl) * smoothCoef; s.gr += (tgr - s.gr) * smoothCoef;
                 const double l = tl[i] * s.gl, r = tr[i] * s.gr;
                 accL[(size_t) (off + i)] += l; accR[(size_t) (off + i)] += r;
-                for (const auto& sd : P.sends[ti]) { auto* b = P.brt[(size_t) sd.first]; b->l[(size_t) (off + i)] += l * sd.second; b->r[(size_t) (off + i)] += r * sd.second; }
+                for (const auto& sd : P.sends[(size_t) ti]) { auto* b = P.brt[(size_t) sd.first]; b->l[(size_t) (off + i)] += l * sd.second; b->r[(size_t) (off + i)] += r * sd.second; }
                 pk = std::max (pk, (float) std::max (std::fabs (l), std::fabs (r)));
             }
             maxStore (tPeak[ti], pk);
@@ -373,12 +514,15 @@ private:
     std::atomic<float> tPeak[kMaxTracks] {}; std::atomic<float> mPeakL { 0 }, mPeakR { 0 };
     // live notes
     LiveEv live[kLive]; std::atomic<unsigned> liveW { 0 }, liveR { 0 };
+    // parallel rendering
+    int order[kMaxTracks]; float cost[kMaxTracks] {}; unsigned segCount = 0;
+    WorkPool workers;  // last member: its threads are stopped first when the renderer is destroyed
 };
 
 // Render a project offline (no real-time constraints), e.g. for export or tests.
-inline void renderOffline (Project p, double sampleRate, int blockSize, double seconds, std::vector<float>& outL, std::vector<float>& outR)
+inline void renderOffline (Project p, double sampleRate, int blockSize, double seconds, std::vector<float>& outL, std::vector<float>& outR, int threads = 0)
 {
-    Renderer r; r.prepare (sampleRate, blockSize); r.setProject (std::move (p)); r.play();
+    Renderer r; r.setThreads (threads); r.prepare (sampleRate, blockSize); r.setProject (std::move (p)); r.play();
     const int total = (int) std::llround (seconds * sampleRate);
     outL.assign ((size_t) total, 0.0f); outR.assign ((size_t) total, 0.0f);
     for (int i = 0; i < total; i += blockSize) { const int k = std::min (blockSize, total - i); r.process (outL.data() + i, outR.data() + i, k); }

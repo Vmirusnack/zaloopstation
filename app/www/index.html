@@ -9517,7 +9517,7 @@ EB.paint=()=>{
     else if(CXW.err)el.innerHTML='<b style="color:#e8a24a">The browser engine could not start:</b> '+esc(CXW.err);
     else el.innerHTML='Browser engine (WebAssembly) · starts with the first play or key press.';
     return}
-  if(EB.ready()){const i=EB.info;el.className='hint';el.innerHTML=`<b style="color:#6fd08c">Engine running</b> · ${esc(i.device||'default output')} · ${Math.round(i.sampleRate||0)} Hz · buffer ${i.buffer||'?'} (${i.buffer&&i.sampleRate?(1000*i.buffer/i.sampleRate).toFixed(1):'?'} ms) <span id="lsPk"></span>`;return}
+  if(EB.ready()){const i=EB.info;el.className='hint';el.innerHTML=`<b style="color:#6fd08c">Engine running</b> · ${esc(i.device||'default output')} · ${Math.round(i.sampleRate||0)} Hz · buffer ${i.buffer||'?'} (${i.buffer&&i.sampleRate?(1000*i.buffer/i.sampleRate).toFixed(1):'?'} ms)${i.threads!==undefined?' · '+(i.threads>0?(i.threads+1)+' CPU threads':'1 CPU thread'):''} <span id="lsPk"></span>`;return}
   el.className='hint';el.innerHTML=EB.starting?'Starting the engine…':'<b style="color:#e8a24a">Engine not running.</b> '+esc(EB.err||'It starts when you press play or audition.')+' <button class="mini" id="lsGo">Start engine</button>';
   const b=document.getElementById('lsGo');if(b)b.onclick=()=>EB.start();
 };

@@ -1,6 +1,8 @@
 // g++ -O2 -std=c++17 core_test.cpp -o core_test && ./core_test [out.wav]
 #include "../Source/Core.h"
 #include <cstdio>
+#include <chrono>
+#include <thread>
 
 static int fails = 0;
 #define CHECK(c, msg) do { if (!(c)) { std::printf("FAIL: %s\n", msg); ++fails; } else std::printf("ok:   %s\n", msg); } while (0)
@@ -132,6 +134,39 @@ int main (int argc, char** argv)
         std::vector<float> A, Ar, B, Br; le::renderOffline (p, sr, 64, 3.0, A, Ar); le::renderOffline (p, sr, 480, 3.0, B, Br);
         double md = 0; for (size_t i = 0; i < A.size(); ++i) md = std::max (md, (double) std::fabs (A[i] - B[i]));
         CHECK (md < 1e-3, "instrument tracks give the same result for different block sizes");
+    }
+    // 10. several cores: the same project gives exactly the same samples with 0, 1, 3 and 7 worker threads, also with sends and loops
+    {
+        le::Project p; p.bpm = 140; p.loop = true; p.loopEnd = 8;
+        for (int i = 0; i < 12; ++i)
+        {
+            auto t = synthTrack (i + 1, 36 + i * 3, 0.0, 0.5, 8); t.synth.a.uni = 3 + i % 4; t.pan = (i % 5 - 2) * 0.3f; t.gain = 0.3f;
+            if (i % 3 == 0) t.sends.push_back ({ 1, 0.4f });
+            p.tracks.push_back (t);
+        }
+        le::Track k; k.id = 40; k.inst.init (le::InstType::Kick); le::Clip kc; kc.len = 8; for (int b = 0; b < 8; ++b) kc.notes.push_back ({ (double) b, 0.25, 36, 1.0f }); k.clips.push_back (kc); p.tracks.push_back (k);
+        le::Bus bus; bus.id = 1; bus.name = "send"; p.buses.push_back (bus);
+        std::vector<float> S0, S0r; const auto t0 = std::chrono::steady_clock::now(); le::renderOffline (p, sr, 256, 8.0, S0, S0r, 0);
+        const double ms0 = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count();
+        bool same = true; double msN = 0;
+        for (int th : { 1, 3, 7 })
+        {
+            std::vector<float> A, Ar; const auto t1 = std::chrono::steady_clock::now(); le::renderOffline (p, sr, 256, 8.0, A, Ar, th);
+            msN = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t1).count();
+            same = same && A == S0 && Ar == S0r;
+        }
+        CHECK (same, "rendering on 1, 3 and 7 worker threads gives exactly the same samples as one thread");
+        CHECK (rms (S0, 40000, 80000) > 0.01, "the 13-track test project is audible");
+        std::printf ("      (8 s of audio: %.0f ms on one thread, %.0f ms with 7 workers, %u cores here)\n", ms0, msN, std::thread::hardware_concurrency());
+    }
+    // 11. the pool survives being started and stopped, and a pool with no work at all
+    {
+        le::WorkPool w; w.start (3); std::atomic<int> sum { 0 };
+        for (int r = 0; r < 2000; ++r) { auto f = [&] (int i) { sum.fetch_add (i + 1); }; w.run (5 + r % 7, f); }
+        long expect = 0; for (int r = 0; r < 2000; ++r) { const int n = 5 + r % 7; expect += (long) n * (n + 1) / 2; }
+        CHECK (sum.load() == expect, "worker pool runs every task exactly once over 2000 jobs");
+        w.stop(); w.start (2); auto g = [&] (int) { sum.fetch_add (1); }; w.run (1, g); w.stop();
+        CHECK (sum.load() == expect + 1, "worker pool can be restarted");
     }
     if (argc > 1)
     {

@@ -1,12 +1,34 @@
 // LoopEngine: the audio engine of Loop Studio as a separate program.
 // It owns the sound card, plays the project it is sent and reports position and levels.
 // The user interface (Electron / phone / browser) talks to it over a local TCP socket with one JSON message per line.
+#if defined(_WIN32)
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #ifndef WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN
+ #endif
+ #include <windows.h>
+#elif defined(__APPLE__)
+ #include <pthread.h>
+ #include <pthread/qos.h>
+#endif
 #include <juce_audio_devices/juce_audio_devices.h>
 #include "Core.h"
 
 namespace
 {
 constexpr const char* kVersion = "0.1.0";
+
+// worker threads that help the audio thread render tracks: give them a high priority so they are not left behind
+void boostWorker()
+{
+#if defined(_WIN32)
+    ::SetThreadPriority (::GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+#elif defined(__APPLE__)
+    pthread_set_qos_class_self_np (QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
+}
 
 std::vector<std::string> gUnsupported;   // effect types the engine does not have yet (filled while a project is read)
 
@@ -111,12 +133,17 @@ public:
     void initialise (const juce::String& cmdLine) override
     {
         int port = 47821, buffer = 256;
+        const int hc = (int) std::thread::hardware_concurrency();
+        int threads = hc >= 4 ? std::min (hc - 2, 6) : 0;     // worker threads besides the audio thread (--threads N, 0 = off)
         auto args = juce::StringArray::fromTokens (cmdLine, true);
         for (int i = 0; i + 1 < args.size(); ++i)
         {
             if (args[i] == "--port") port = args[i + 1].getIntValue();
             if (args[i] == "--buffer") buffer = args[i + 1].getIntValue();
+            if (args[i] == "--threads") threads = args[i + 1].getIntValue();
         }
+        le::WorkPool::workerInit = &boostWorker;
+        renderer.setThreads (threads);
         auto setup = dm.getAudioDeviceSetup();
         setup.bufferSize = buffer; dm.setAudioDeviceSetup (setup, false);
         const auto err = dm.initialiseWithDefaultDevices (0, 2);
@@ -125,7 +152,7 @@ public:
         dm.addAudioCallback (this);
         server = std::make_unique<Server> (*this, port);
         server->startThread();
-        std::printf ("LoopEngine %s listening on 127.0.0.1:%d\n", kVersion, port); std::fflush (stdout);
+        std::printf ("LoopEngine %s listening on 127.0.0.1:%d (%d render threads + audio thread)\n", kVersion, port, renderer.threads()); std::fflush (stdout);
     }
 
     void shutdown() override
@@ -194,7 +221,7 @@ private:
             {
                 auto* d = app.dm.getCurrentAudioDevice();
                 send (obj ({ { "t", "hello" }, { "engine", "LoopEngine" }, { "version", kVersion },
-                             { "device", d ? d->getName() : juce::String() }, { "sampleRate", d ? d->getCurrentSampleRate() : 0.0 },
+                             { "device", d ? d->getName() : juce::String() }, { "threads", app.renderer.threads() }, { "sampleRate", d ? d->getCurrentSampleRate() : 0.0 },
                              { "buffer", d ? d->getCurrentBufferSizeSamples() : 0 }, { "latencyMs", d ? 1000.0 * d->getOutputLatencyInSamples() / std::max (1.0, d->getCurrentSampleRate()) : 0.0 } }));
             }
             else if (cmd == "project")
