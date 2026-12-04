@@ -1291,7 +1291,7 @@ function drum(t,p,when,v){
   const out=t.ch.in,nodes=[];const g=ac.createGain();g.connect(out);
   const dec=(g,peak,time,d)=>{g.gain.setValueAtTime(peak,time);g.gain.exponentialRampToValueAtTime(.0008,time+d)};
   const filt=(type,fr,q)=>{const f=ac.createBiquadFilter();f.type=type;f.frequency.value=fr;if(q)f.Q.value=q;return f};
-  const kill=()=>{nodes.forEach(n=>{try{n.stop()}catch(e){}});voices.delete(vo)};const vo={kill,off(){}};voices.add(vo);setTimeout(()=>voices.delete(vo),Math.max(0,(when-ac.currentTime))*1000+4000);
+  const kill=()=>{nodes.forEach(n=>{try{n.stop()}catch(e){}});voices.delete(vo)};const vo={kill,off(){},__d:1,__tr:t.name||'drums'};voices.add(vo);setTimeout(()=>{vo.__w=0;voices.delete(vo)},Math.max(0,(when-ac.currentTime))*1000+((p===49||p===51)?2000:650));
   const pitched=(f0,f1,d,peak)=>{const o=osc('sine',f0,0,when);o.frequency.exponentialRampToValueAtTime(f1,when+d*.4);const e=ac.createGain();dec(e,peak,when,d);o.connect(e);e.connect(g);o.start(when);o.stop(when+d+.05);nodes.push(o)};
   const noise=(type,fr,d,peak,q)=>{const n=noiseSrc(when,d+.05),f=filt(type,fr,q),e=ac.createGain();dec(e,peak,when,d);n.connect(f);f.connect(e);e.connect(g);nodes.push(n)};
   const metal=(d,peak,hp)=>{[205.3,304.4,369.6,522.7,540,800].forEach(fq=>{const o=osc('square',fq,0,when);o.start(when);o.stop(when+d+.05);o.connect(mf);nodes.push(o)});mf.connect(me);me.connect(g);dec(me,peak,when,d)};
@@ -1304,7 +1304,7 @@ function drum(t,p,when,v){
     else if(p===49||p===51){noise('highpass',4500,1.8,.4*v);metal(1.8,.18*v)}
     else if(p===37){pitched(1200,700,.03,.5*v);noise('highpass',3500,.04,.35*v)}
     else{const base={41:80,43:100,45:130,47:155,48:190,50:220}[p]||140;pitched(base*2.2,base,.34,.85*v)}
-    g.gain.value=1;return;
+    g.gain.value=1;vo.__w=Math.max(1,nodes.length);return;
   }
   if(p===36||p===35){pitched(160,44,.42,1.1*v);noise('lowpass',900,.02,.4*v)}
   else if(p===38||p===40){pitched(220,140,.12,.5*v);noise('highpass',1500,.2,.75*v)}
@@ -1314,7 +1314,7 @@ function drum(t,p,when,v){
   else if(p===46)noise('highpass',7000,.35,.4*v);
   else if(p===49||p===51)noise('highpass',5200,1.3,.45*v);
   else{const base={41:90,43:110,45:140,47:165,48:200,50:230}[p]||150;pitched(base*1.8,base,.3,.8*v)}
-  g.gain.value=1;
+  g.gain.value=1;vo.__w=Math.max(1,nodes.length);
 }
 function stopAllVoices(){voices.forEach(v=>v.kill&&v.kill());voices.clear();if(typeof wtPanic==='function')wtPanic();if(typeof cxwPanic==='function')cxwPanic()}
 function click(when,accent){const o=osc('square',accent?1500:1000,0,when),e=ac.createGain();e.gain.setValueAtTime(.25,when);e.gain.exponentialRampToValueAtTime(.001,when+.04);o.connect(e);e.connect(master);o.start(when);o.stop(when+.05)}
@@ -9154,7 +9154,7 @@ bindRoll();bindSlicer();bind();bindExtras();renderAll();layoutBottom();loadSampl
   window.DG=DG;
 
   // 1. the audio clock must keep up with the wall clock; when it falls behind the sound breaks up
-  let aw=0,aa=0,quiet=0;
+  let aw=0,aa=0,quiet=0,gt=0;
   const LITE=window.LITE||(window.LITE={u:1});
   const isOff=()=>typeof OfflineAudioContext!=='undefined'&&typeof ac!=='undefined'&&ac instanceof OfflineAudioContext;
   // oscillator count = the real cost of a voice (a hard-synth voice with unison is many oscillators + filters)
@@ -9172,7 +9172,7 @@ bindRoll();bindSlicer();bind();bindExtras();renderAll();layoutBottom();loadSampl
         const lag=dt-(a-aa);
         if(lag>.03&&lag<3){
           DG.drops++;DG.dropWorst=Math.max(DG.dropWorst,lag);ev('audio late by',Math.round(lag*1000)+' ms');
-          if(S.playing||voices.size>8){quiet=0;if(lag>.06){bud=Math.max(BASE*.4,bud*.85);LITE.u=Math.max(.4,LITE.u*.85);DG.gov++;ev('too heavy, lowering load','budget '+Math.round(bud)+' osc · unison ×'+LITE.u.toFixed(2))}}
+          if(S.playing||voices.size>8){quiet=0;if(lag>.1&&performance.now()-gt>8000){gt=performance.now();bud=Math.max(BASE*.55,bud*.9);LITE.u=Math.max(.5,LITE.u*.9);DG.gov++;ev('too heavy, lowering load','budget '+Math.round(bud)+' osc · unison ×'+LITE.u.toFixed(2))}}
         }else if(++quiet>=20&&(bud<BASE||LITE.u<1)){quiet=10;bud=Math.min(BASE,bud*1.06);LITE.u=Math.min(1,LITE.u+.05)}
       }
     }
@@ -9180,13 +9180,14 @@ bindRoll();bindSlicer();bind();bindExtras();renderAll();layoutBottom();loadSampl
   },1000);
   // 2. the page itself must not freeze (the note scheduler runs on the page)
   let sw=performance.now();
-  setInterval(()=>{const n=performance.now(),d=n-sw-100;sw=n;if(document.hidden)return;if(d>120){DG.stalls++;DG.stallWorst=Math.max(DG.stallWorst,d);ev('page froze for',Math.round(d)+' ms')}},100);
+  setInterval(()=>{const n=performance.now(),d=n-sw-100;sw=n;if(document.hidden||d>6000)return;if(d>120){DG.stalls++;DG.stallWorst=Math.max(DG.stallWorst,d);ev('page froze for',Math.round(d)+' ms')}},100);
   let fc=0,ft=performance.now();
   (function tick(){fc++;const n=performance.now();if(n-ft>=1000){DG.fps=Math.round(fc*1000/(n-ft));fc=0;ft=n}requestAnimationFrame(tick)})();
 
   // 3. voice cap (oldest released voice first) and a guard for voices nobody will ever release
   const sv=window.startVoice;
-  const wsum=()=>{let n=0;voices.forEach(x=>{n+=x.__w||2});return n};
+  const SL={n:0,t:0};
+  const wsum=()=>{let n=0;voices.forEach(x=>{n+=x.__w===undefined?2:x.__w});return n};
   window.startVoice=function(){
     const oc0=OC,v=sv.apply(this,arguments);
     if(v&&typeof v.off==='function'){
@@ -9197,9 +9198,9 @@ bindRoll();bindSlicer();bind();bindExtras();renderAll();layoutBottom();loadSampl
       if(voices.size>CAP||tot>bud){
         let n=0;const done=()=>voices.size<=CAP-4&&tot<=bud*.9;
         // 1) tails that already got their note-off, oldest first; 2) then the oldest held voices
-        for(const x of [...voices]){if(done())break;if(x!==v&&x.__o){try{x.kill&&x.kill()}catch(e){}voices.delete(x);tot-=x.__w||2;n++}}
-        for(const x of [...voices]){if(done())break;if(x!==v){try{x.kill&&x.kill()}catch(e){}voices.delete(x);tot-=x.__w||2;n++}}
-        if(n){DG.steals+=n;ev('too many voices, released',n)}
+        for(const x of [...voices]){if(done())break;if(x!==v&&x.__o&&!x.__d){try{x.kill&&x.kill()}catch(e){}voices.delete(x);tot-=x.__w===undefined?2:x.__w;n++}}
+        for(const x of [...voices]){if(done())break;if(x!==v&&!x.__d){try{x.kill&&x.kill()}catch(e){}voices.delete(x);tot-=x.__w===undefined?2:x.__w;n++}}
+        if(n){DG.steals+=n;SL.n+=n;const nw=performance.now();if(nw-SL.t>2000){ev('too many voices, released',SL.n+' in the last '+Math.round((nw-SL.t)/1000)+' s');SL.n=0;SL.t=nw}}
       }
     }
     return v;
@@ -9234,7 +9235,7 @@ bindRoll();bindSlicer();bind();bindExtras();renderAll();layoutBottom();loadSampl
     r.push(['Drawing speed',DG.fps+' frames per second']);
     r.push(['Voices','now '+voices.size+' · peak '+DG.peak+' · limit '+CAP+' · released by the limit '+DG.steals]);
     r.push(['Load (oscillators)','now '+wsum()+' · peak '+DG.wpeak+' · budget '+Math.round(bud)+' of '+BASE+' · unison ×'+LITE.u.toFixed(2)+' · lowered '+DG.gov+' times']);
-    {const m={};voices.forEach(x=>{const k=x.__tr||'?';(m[k]=m[k]||[0,0]);m[k][0]++;m[k][1]+=x.__w||2});
+    {const m={};voices.forEach(x=>{const k=x.__tr||'?';(m[k]=m[k]||[0,0]);m[k][0]++;m[k][1]+=x.__w===undefined?2:x.__w});
      const top=Object.keys(m).sort((a,b)=>m[b][1]-m[a][1]).slice(0,5).map(k=>k+' '+m[k][0]+'v/'+m[k][1]+'osc');
      r.push(['Heaviest tracks now',top.length?top.join(' · '):'none']);}
     r.push(['Stuck notes released',DG.orphans+' voices, '+DG.liveCut+' held notes']);
