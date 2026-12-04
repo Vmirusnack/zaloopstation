@@ -9236,8 +9236,13 @@ bindRoll();bindSlicer();bind();bindExtras();renderAll();layoutBottom();loadSampl
     {let en='not available here (the page plays everything itself)';
      try{if(typeof EB!=='undefined'&&EB.avail()){const nat=S.tracks.filter(t=>EB.inProject(t)).length;
        en=EB.ready()?('running · '+(EB.info.device||'?')+' · '+(EB.info.threads!==undefined?(EB.info.threads+1)+' CPU threads':'threads ?')+' · '+nat+' of '+S.tracks.length+' tracks play in it'):('not running'+(EB.err?': '+EB.err:''))}
-       else if(typeof window!=='undefined'&&window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform())en='this app has no native engine (install the latest APK from the app-latest release)'}catch(e){}
+       else if(window.loopEngine&&window.loopEngine.android)en='did not start: '+(window.loopEngine.error||'unknown reason')
+       else if(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform())en='this app has no native engine (install the latest APK from the app-latest release)'}catch(e){}
      r.push(['Native engine',en])}
+    try{if(typeof EB!=='undefined'&&EB.ready()){const ok=new Set((EB.info&&EB.info.fx)||EB.fxDefault);
+      const stay=S.tracks.filter(t=>!EB.inProject(t)&&!t.frz).map(t=>{const bad=(t.fx||[]).filter(f=>f.on!==false&&!ok.has(f.type)).map(f=>f.type);
+        return t.name+' ('+(bad.length?'effect '+[...new Set(bad)].join(', '):'instrument type '+t.type)+')'});
+      r.push(['Tracks kept in the page',stay.length?stay.join(' · '):'none'])}}catch(e){}
     r.push(['Voices','now '+voices.size+' · peak '+DG.peak+' · limit '+CAP+' · released by the limit '+DG.steals]);
     r.push(['Load (oscillators)','now '+wsum()+' · peak '+DG.wpeak+' · budget '+Math.round(bud)+' of '+BASE+' · unison ×'+LITE.u.toFixed(2)+' · lowered '+DG.gov+' times']);
     {const m={};voices.forEach(x=>{const k=x.__tr||'?';(m[k]=m[k]||[0,0]);m[k][0]++;m[k][1]+=x.__w===undefined?2:x.__w});
@@ -9463,7 +9468,7 @@ U.sm=v=>v<1?Math.round(v*1000)+' ms':v.toFixed(2)+' s';U.hzr=v=>v.toFixed(2)+' H
   P.addListener('msg',e=>{try{const m=JSON.parse(e.line);ls.forEach(f=>{try{f(m)}catch(x){}})}catch(x){}});
   const api={available:true,android:true,
     start:async()=>{let r;try{r=await P.start()}catch(e){r={ok:false,error:String(e&&e.message||e)}}
-      if(!r||!r.ok){api.available=false;try{EB.paint()}catch(x){}}return r},     // no native engine here: the page keeps using the browser engine
+      if(!r||!r.ok){api.available=false;api.error=(r&&r.error)||'no answer from the app';try{EB.paint()}catch(x){}try{toast('Native engine did not start: '+api.error)}catch(x){}}return r},     // no native engine here: the page keeps using the browser engine
     send:o=>{try{P.send({json:JSON.stringify(o)})}catch(e){}},
     onMessage:f=>{ls.add(f);return()=>ls.delete(f)},status:async()=>({connected:true})};
   window.loopEngine=api;
@@ -9564,6 +9569,8 @@ EB.cheap=()=>{ // a short key that changes when something the engine needs has c
   wrap('restore',()=>{EB.dirty=true;EB.syncTables()});
   wrap('setTempo',()=>{EB.dirty=true});
   wrap('panic',()=>{if(EB.ready())EB.send({cmd:'panic'})});
+  // start the engine as soon as the project has a track it plays (a new project made after the page opened, an opened file), not only at the first play
+  setInterval(()=>{if(EB.avail()&&EB.useAll&&!EB.on&&!EB.starting&&!EB.tried&&EB.has()){EB.tried=true;EB.start()}},700);
   const play0=window.play;
   window.play=function(){
     const was=S.playing;
