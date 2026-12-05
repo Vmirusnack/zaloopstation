@@ -9483,7 +9483,9 @@ EB.useAll=(()=>{try{return localStorage.getItem('loopstudio.nativeall')!=='0'}ca
 EB.frozen=new Set();   // while playing: the instrument tracks that were handed to the engine when play started (the rest stays in the page)
 EB.fxDefault=['eq','comp','delay','limiter','filter','reverb','chorus','phaser','trem','dist'];   // what an engine without a list in its hello can run
 EB.fxOk=t=>{const ok=new Set((EB.info&&EB.info.fx)||EB.fxDefault);return (t.fx||[]).every(f=>f.on===false||ok.has(f.type))};   // a track with an effect the engine lacks stays in the page, so nothing is lost
-EB.instOk=t=>(t.type==='drums'||t.type==='hard'||(t.type==='kick'&&kickP(t).src!=='pack'))&&EB.fxOk(t);
+EB.instDefault=['kick','drums','hard'];   // what engines before the basic instruments could play (their hello has no "inst" list)
+EB.instKnown=ty=>new Set((EB.info&&EB.info.inst)||EB.instDefault).has(ty);
+EB.instOk=t=>(t.type==='drums'||t.type==='hard'||t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys'||(t.type==='kick'&&kickP(t).src!=='pack'))&&EB.instKnown(t.type)&&EB.fxOk(t);
 EB.wants=t=>!t.frz&&(t.type==='ls'||(EB.useAll&&EB.avail()&&EB.instOk(t)));
 EB.offline=()=>typeof OfflineAudioContext!=='undefined'&&ac instanceof OfflineAudioContext;   // the export renders in the page, so it must never talk to the engine
 EB.native=t=>!EB.offline()&&(t.type==='ls'||(S.playing?EB.frozen.has(t.id):(EB.useAll&&EB.ready()&&EB.instOk(t))));
@@ -9493,6 +9495,7 @@ EB.has=()=>S.tracks.some(EB.wants);
 EB.instParams=t=>{
   if(t.type==='kick'){const k=kickP(t),o={};['punch','sweep','len','click','tail','tlen','tune','drive','clip','mode'].forEach(x=>o[x]=k[x]);return o}
   if(t.type==='hard')return Object.assign({},hardP(t));
+  if(t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys')return {wave:t.wave||'sawtooth',cutoff:t.cutoff==null?.5:t.cutoff,rel:t.rel==null?.25:t.rel};
   return {kit:t.kit||''};
 };
 EB.ready=()=>EB.avail()&&EB.on&&!!EB.info;

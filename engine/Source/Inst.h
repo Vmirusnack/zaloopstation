@@ -7,7 +7,7 @@
 
 namespace le
 {
-enum class InstType { None, Kick, Drums, Hard };
+enum class InstType { None, Kick, Drums, Hard, Synth, Bass, Pad, Keys };
 
 inline const std::vector<PDef>& instDefs (InstType t)
 {
@@ -16,9 +16,18 @@ inline const std::vector<PDef>& instDefs (InstType t)
         drums { { "kit", 0 } },
         hard { { "wave", 0 }, { "uni", 3 }, { "det", 14 }, { "wid", 0.6f }, { "sub", 0 }, { "fm", 0 }, { "fmr", 2 }, { "ftype", 0 }, { "cut", 0.7f }, { "res", 1.5f }, { "fenv", 1 }, { "fdec", 200 },
                { "dive", 0 }, { "divet", 80 }, { "vib", 0 }, { "vrate", 5.5f }, { "drive", 0.3f }, { "clip", 0.2f }, { "mode", 0 }, { "atk", 4 }, { "dec", 250 }, { "sus", 0.8f }, { "rel", 0.2f } };
-    switch (t) { case InstType::Kick: return kick; case InstType::Drums: return drums; case InstType::Hard: return hard; default: return none; }
+    // the four basic instruments of the page share three parameters: waveform, cutoff (0-1) and release (seconds)
+    static const std::vector<PDef> basic { { "wave", 0 }, { "cutoff", 0.5f }, { "rel", 0.25f } };
+    switch (t) { case InstType::Kick: return kick; case InstType::Drums: return drums; case InstType::Hard: return hard;
+                 case InstType::Synth: case InstType::Bass: case InstType::Pad: case InstType::Keys: return basic; default: return none; }
 }
-inline InstType instTypeFromName (const std::string& n) { return n == "kick" ? InstType::Kick : n == "drums" ? InstType::Drums : n == "hard" ? InstType::Hard : InstType::None; }
+inline InstType instTypeFromName (const std::string& n)
+{
+    return n == "kick" ? InstType::Kick : n == "drums" ? InstType::Drums : n == "hard" ? InstType::Hard
+         : n == "synth" ? InstType::Synth : n == "bass" ? InstType::Bass : n == "pad" ? InstType::Pad : n == "keys" ? InstType::Keys : InstType::None;
+}
+
+inline const std::vector<std::string>& instSupported() { static const std::vector<std::string> n { "kick", "drums", "hard", "synth", "bass", "pad", "keys" }; return n; }
 
 struct InstSpec
 {
@@ -356,10 +365,110 @@ private:
     Voice vs[kVoices]; Shaper shaper;
 };
 
+// ---- Basic instruments of the page: Synth (2 detuned oscillators), Bass (saw + sub sine), Pad (3 detuned oscillators), Keys (FM electric piano) ----
+// Same formulas as startVoice() in the page: one resonant low-pass, a linear attack then an exponential approach to the sustain level, and an exponential release.
+// Chromium's low-pass takes its resonance in dB and turns it into a Q of 1 / d, d = sqrt((4 - sqrt(16 - 16 / g^2)) / 2), g = 10^(dB / 20)
+inline double qLpWeb (double db) { const double g = std::pow (10.0, std::max (0.0, db) / 20.0), d = std::sqrt ((4.0 - std::sqrt (std::max (0.0, 16.0 - 16.0 / (g * g)))) / 2.0); return 1.0 / std::max (0.05, d); }
+// Web Audio normalises its band-limited saw and square to a peak of 1; the Gibbs overshoot of the band-limited shape is about 18 %, so they are 0.85 of the ideal shape
+constexpr double kWebPeak = 0.85;
+// a Web Audio oscillator starts at zero going up (it is a sine series), so the phase at which our wave shapes cross zero upwards
+inline double oscStartPhase (int kind) { return kind == 0 ? 0.5 : kind == 2 ? 0.75 : 0.0; }
+inline double oscBlep (double t, double dt) { if (t < dt) { t /= dt; return t + t - t * t - 1; } if (t > 1 - dt) { t = (t - 1) / dt; return t * t + t + t + 1; } return 0; }
+inline double oscWave (int kind, double ph, double dt)
+{
+    switch (kind)
+    {
+        case 1: { double y = ph < 0.5 ? 1.0 : -1.0; y += oscBlep (ph, dt); double p2 = ph + 0.5; p2 -= std::floor (p2); y -= oscBlep (p2, dt); return y * kWebPeak; }
+        case 2: return 4.0 * std::fabs (ph - 0.5) - 1.0;
+        case 3: return std::sin (2 * kPiD * ph);
+        default: return (2.0 * ph - 1.0 - oscBlep (ph, dt)) * kWebPeak;
+    }
+}
+
+class BasicInst : public Inst
+{
+public:
+    static constexpr int kVoices = 24;
+    explicit BasicInst (InstType t) : mode (t) {}
+    void noteOn (int pitch, float vel, const InstSpec& p) override
+    {
+        Voice* v = nullptr; for (auto& x : vs) if (! x.on) { v = &x; break; }
+        if (! v) { v = &vs[0]; for (auto& x : vs) if (x.t > v->t) v = &x; }
+        *v = Voice(); v->on = true; v->pitch = pitch; v->f = mtofD (pitch);
+        const double vv = std::pow (std::max (0.0f, vel), 1.3f), cutP = std::max (0.0f, std::min (1.0f, p.v[1]));
+        v->cut = 200.0 * std::pow (60.0, cutP); v->kind = (int) p.v[0]; v->rt = std::max (0.03, (double) p.v[2] * (mode == InstType::Pad ? 1.2 : 1.0));
+        v->amp = 0.22 * vv; v->atk = 0.006; v->dec = 0.25; v->sus = 0.7; v->q = 1.2;
+        auto cents = [] (double c) { return std::pow (2.0, c / 1200.0); };
+        switch (mode)
+        {
+            case InstType::Synth: v->n = 2; v->mul[0] = cents (-8); v->mul[1] = cents (8); v->wv[0] = v->wv[1] = v->kind; break;
+            case InstType::Bass: v->n = 2; v->mul[0] = 1; v->mul[1] = 0.5; v->wv[0] = v->kind == 3 ? 3 : 0; v->wv[1] = 3; v->amp = 0.3 * vv; v->sus = 0.8; v->q = 3.0; break;
+            case InstType::Pad: v->n = 3; v->mul[0] = cents (-13); v->mul[1] = 1; v->mul[2] = cents (13); v->wv[0] = v->wv[1] = v->wv[2] = v->kind; v->atk = 0.4; v->sus = 0.9; v->amp = 0.11 * vv; break;
+            default: v->n = 2; v->mul[0] = 1; v->mul[1] = 2.0 * cents (3); v->wv[0] = 3; v->wv[1] = 2; v->amp = 0.2 * vv; v->dec = 0.8; v->sus = 0.35; v->mg0 = v->f * 1.6 * vv + v->f * 0.4; break;
+        }
+        for (int i = 0; i < v->n; ++i) v->ph[i] = oscStartPhase (v->wv[i]);
+    }
+    void noteOff (int pitch) override { for (auto& x : vs) if (x.on && ! x.rel && x.pitch == pitch) x.rel = true; }
+    void allOff() override { for (auto& x : vs) x.on = false; }
+    void render (float* L, float* R, int n, const InstSpec&) override
+    {
+        std::memset (L, 0, sizeof (float) * (size_t) n);
+        for (auto& v : vs) if (v.on) voiceRender (v, L, n);
+        std::memcpy (R, L, sizeof (float) * (size_t) n);
+    }
+private:
+    struct Voice
+    {
+        bool on = false, rel = false, atkDone = false; int pitch = 60, n = 2, kind = 0, wv[3] {}, cnt = 0;
+        double f = 440, cut = 1000, rt = 0.25, amp = 0.2, atk = 0.006, dec = 0.25, sus = 0.7, q = 1.2, mul[3] {}, ph[3] {}, phM = 0, mg0 = 0, t = 0, e = 0.0001, relG = 1;
+        Biquad flt;
+    };
+    void voiceRender (Voice& v, float* out, int n)
+    {
+        const double dt = 1.0 / sr, gs = 1.0 / std::sqrt ((double) v.n), atk = std::max (0.001, v.atk), decK = std::exp (-1.0 / (v.dec / 3.0 * sr)), relK = std::exp (-1.0 / (v.rt / 4.0 * sr)), atkInc = v.amp / (atk * sr);
+        for (int s = 0; s < n; ++s)
+        {
+            const double t = v.t;
+            if ((v.cnt++ & 15) == 0)
+            {
+                double fc = v.cut;
+                if (mode == InstType::Synth) fc = v.cut + (std::min (v.cut * 3, 16000.0) - v.cut) * std::exp (-t / 0.12);
+                else if (mode == InstType::Bass) fc = v.cut + 120 + (v.cut * 2.5 + 200 - (v.cut + 120)) * std::exp (-t / 0.09);
+                else if (mode == InstType::Keys) fc = std::max (v.cut, 2000.0);
+                v.flt.set (Biquad::LP, sr, std::min (fc, 20000.0), qLpWeb (v.q));
+            }
+            double y;
+            if (mode == InstType::Keys)
+            {
+                const double mg = v.f * 0.05 + (v.mg0 - v.f * 0.05) * std::exp (-t / 0.35);
+                v.phM += v.f * dt; v.phM -= std::floor (v.phM);
+                v.ph[0] += (v.f + mg * std::sin (2 * kPiD * v.phM)) * dt; v.ph[0] -= std::floor (v.ph[0]);
+                const double inc = v.f * v.mul[1] * dt; v.ph[1] += inc; v.ph[1] -= std::floor (v.ph[1]);
+                y = (std::sin (2 * kPiD * v.ph[0]) + oscWave (2, v.ph[1], inc)) * gs;
+            }
+            else
+            {
+                y = 0;
+                for (int i = 0; i < v.n; ++i) { const double inc = v.f * v.mul[i] * dt; v.ph[i] += inc; v.ph[i] -= std::floor (v.ph[i]); y += oscWave (v.wv[i], v.ph[i], std::min (0.45, inc)); }
+                y *= gs;
+            }
+            y = v.flt.run (0, y);
+            if (! v.atkDone) { v.e += atkInc; if (v.e >= v.amp) { v.e = v.amp; v.atkDone = true; } }
+            else { const double tgt = v.amp * v.sus; v.e = tgt + (v.e - tgt) * decK; }
+            if (v.rel) v.relG *= relK;
+            out[s] += (float) (y * v.e * v.relG);
+            v.t += dt;
+            if ((v.rel && v.relG < 1e-4) || v.t > 60.0) { v.on = false; break; }
+        }
+    }
+    InstType mode; Voice vs[kVoices];
+};
+
 inline std::shared_ptr<Inst> makeInst (InstType t, double sr)
 {
     std::shared_ptr<Inst> i;
-    switch (t) { case InstType::Kick: i = std::make_shared<KickInst>(); break; case InstType::Drums: i = std::make_shared<DrumInst>(); break; case InstType::Hard: i = std::make_shared<HardInst>(); break; default: return nullptr; }
+    switch (t) { case InstType::Kick: i = std::make_shared<KickInst>(); break; case InstType::Drums: i = std::make_shared<DrumInst>(); break; case InstType::Hard: i = std::make_shared<HardInst>(); break;
+        case InstType::Synth: case InstType::Bass: case InstType::Pad: case InstType::Keys: i = std::make_shared<BasicInst> (t); break; default: return nullptr; }
     i->prepare (sr);
     return i;
 }

@@ -110,6 +110,7 @@ le::Project projectFromJson (const juce::var& v)
     return p;
 }
 
+juce::var instNamesVar() { juce::Array<juce::var> a; for (const auto& n : le::instSupported()) a.add (juce::String (n)); return a; }
 juce::var fxNamesVar()
 {
     juce::Array<juce::var> list; for (const auto& n : le::fxSupported()) list.add (juce::String (n));
@@ -227,7 +228,7 @@ private:
             {
                 auto* d = app.dm.getCurrentAudioDevice();
                 send (obj ({ { "t", "hello" }, { "engine", "LoopEngine" }, { "version", kVersion },
-                             { "device", d ? d->getName() : juce::String() }, { "threads", app.renderer.threads() }, { "fx", fxNamesVar() }, { "sampleRate", d ? d->getCurrentSampleRate() : 0.0 },
+                             { "device", d ? d->getName() : juce::String() }, { "threads", app.renderer.threads() }, { "fx", fxNamesVar() }, { "inst", instNamesVar() }, { "sampleRate", d ? d->getCurrentSampleRate() : 0.0 },
                              { "buffer", d ? d->getCurrentBufferSizeSamples() : 0 }, { "latencyMs", d ? 1000.0 * d->getOutputLatencyInSamples() / std::max (1.0, d->getCurrentSampleRate()) : 0.0 } }));
             }
             else if (cmd == "project")

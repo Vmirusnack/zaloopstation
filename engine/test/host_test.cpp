@@ -72,6 +72,21 @@ int main()
         h.handle ("garbage"); h.handle ("{\"cmd\":\"nope\"}"); h.handle ("{\"cmd\":\"project\",\"project\":5}"); h.handle ("{\"cmd\":\"wavetable\",\"slot\":9,\"data\":\"AAAA\"}");
         CHECK (true, "garbage commands are ignored");
     }
+    // 6. the page's basic instruments (synth, bass, pad, keys) are announced and play from the page's JSON, with the page's parameter names
+    {
+        le::Host h; h.renderer.prepare (48000, 512);
+        const auto hi = h.handle ("{\"cmd\":\"hello\"}");
+        CHECK (hi.find ("\"inst\":[") != std::string::npos && hi.find ("\"keys\"") != std::string::npos && hi.find ("\"synth\"") != std::string::npos, "hello lists the instrument types the engine can play");
+        const char* ty[] = { "synth", "bass", "pad", "keys" };
+        for (int k = 0; k < 4; ++k)
+        {
+            std::string j = "{\"cmd\":\"project\",\"project\":{\"bpm\":140,\"tracks\":[{\"id\":1,\"name\":\"t\",\"gain\":1,\"pan\":0,\"inst\":{\"type\":\"" + std::string (ty[k]) + "\",\"p\":{\"wave\":\"sawtooth\",\"cutoff\":0.6,\"rel\":0.3}},\"clips\":[{\"start\":0,\"len\":8,\"notes\":[[57,0,1,0.9],[64,1,1,0.9]]}],\"fx\":[]}],\"buses\":[],\"masterFx\":[]}}";
+            h.handle (j); h.handle ("{\"cmd\":\"seek\",\"beats\":0}"); h.handle ("{\"cmd\":\"play\"}");
+            std::vector<float> L, R; render (h, 120, 256, L, R);
+            CHECK (rms (L, 1000, 20000) > 0.01, (std::string (ty[k]) + " track from JSON is audible").c_str());
+            h.handle ("{\"cmd\":\"stop\"}");
+        }
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

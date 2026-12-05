@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 (2026-12-05)
+
+### Sound engine
+- **Synth, Bass, Pad and Keys now play in the native engine** (desktop and Android). They are ports of the page's instruments, checked against Web Audio renders of the same note (levels agree within about 2 %). Projects with these tracks keep the native multi-core path instead of keeping them in the page.
+- The engine now tells the page which instrument types it can play, so an older engine never silently drops a track: the track stays in the page.
+
 ## 1.1.0 (2026-12-04)
 
 ### Sound engine

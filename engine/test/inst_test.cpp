@@ -75,6 +75,58 @@ int main()
       check (highEnergy (dark, 12000, 4096, 3000) < highEnergy (s, 12000, 4096, 3000) * 0.05, "hard synth: low cutoff removes the highs");
       auto uni = play (InstType::Hard, [] (InstSpec& p) { p.setNum ("uni", 7); p.setNum ("det", 30); p.setNum ("drive", 0); p.setNum ("clip", 0); }, 57, 1.0f, 1.0, 0.8);
       check (rms (uni, 12000, 36000) > 0.01 && finite (uni, 2.0f), "hard synth: 7 detuned voices"); }
+    // Basic instruments (synth, bass, pad, keys): pitch, level, cutoff, release, velocity, polyphony
+    { const InstType all[] = { InstType::Synth, InstType::Bass, InstType::Pad, InstType::Keys }; const char* nm[] = { "synth", "bass", "pad", "keys" };
+      for (int k = 0; k < 4; ++k)
+      {
+          auto a = play (all[k], [] (InstSpec& p) { p.setStr ("wave", "sine"); p.setNum ("cutoff", 1); p.setNum ("rel", 0.2); }, 57, 1.0f, 2.0, 1.0);
+          char m[96];
+          std::snprintf (m, sizeof m, "%s: it has level and stays finite", nm[k]); check (peak (a, 24000, 40000) > 0.03 && finite (a, 1.5f), m);
+          const double zf = zcFreq (a, 24000, 40000);
+          std::snprintf (m, sizeof m, "%s: pitch is right (A3 = 220 Hz, got %.0f)", nm[k], zf);
+          if (k == 3)
+          {   // FM piano: the strongest of a few candidate frequencies must be the note itself
+              auto bin = [&] (double f) { double re = 0, im = 0; for (int i = 0; i < 8192; ++i) { const double w = 0.5 - 0.5 * std::cos (2 * kPiD * i / 8192.0), x = a[(size_t) (24000 + i)] * w; re += x * std::cos (2 * kPiD * f * i / SR); im += x * std::sin (2 * kPiD * f * i / SR); } return re * re + im * im; };
+              check (bin (220) > bin (165) * 3 && bin (220) > bin (330) && bin (220) > bin (110) * 3, m);
+          }
+          else check (k == 1 ? std::fabs (zf - 220) < 40 : std::fabs (zf - 220) < 8, m);
+          std::snprintf (m, sizeof m, "%s: ends after the release", nm[k]); check (rms (a, 90000, 96000) < 1e-4, m);
+          auto soft = play (all[k], [] (InstSpec& p) { p.setNum ("cutoff", 1); }, 57, 0.3f, 1.0, 0.8), loud = play (all[k], [] (InstSpec& p) { p.setNum ("cutoff", 1); }, 57, 1.0f, 1.0, 0.8);
+          std::snprintf (m, sizeof m, "%s: velocity changes the level", nm[k]); check (peak (loud, 20000, 36000) > peak (soft, 20000, 36000) * 1.5, m);
+          auto saw = play (all[k], [] (InstSpec& p) { p.setStr ("wave", "sawtooth"); p.setNum ("cutoff", 1); }, 57, 1.0f, 1.0, 0.8), dark = play (all[k], [] (InstSpec& p) { p.setStr ("wave", "sawtooth"); p.setNum ("cutoff", 0.05); }, 57, 1.0f, 1.0, 0.8);
+          std::snprintf (m, sizeof m, "%s: a low cutoff takes the highs away", nm[k]);
+          check (highEnergy (dark, 24000, 4096, 3000) < highEnergy (saw, 24000, 4096, 3000) * (k == 3 ? 1.0 : 0.2), m);
+      } }
+    { auto sh = play (InstType::Synth, [] (InstSpec& p) { p.setNum ("rel", 0.05); p.setNum ("cutoff", 1); }, 57, 1.0f, 1.5, 0.5), lg = play (InstType::Synth, [] (InstSpec& p) { p.setNum ("rel", 1.5); p.setNum ("cutoff", 1); }, 57, 1.0f, 1.5, 0.5);
+      check (rms (sh, 30000, 36000) < rms (lg, 30000, 36000) * 0.2, "synth: a longer release rings longer");
+      auto pd = play (InstType::Pad, [] (InstSpec& p) { p.setNum ("cutoff", 1); }, 57, 1.0f, 1.0, 0.9);
+      check (rms (pd, 0, 2400) < rms (pd, 30000, 36000) * 0.3, "pad: slow attack (0.4 s)");
+      auto bs = play (InstType::Bass, [] (InstSpec& p) { p.setStr ("wave", "sawtooth"); p.setNum ("cutoff", 0.3); }, 33, 1.0f, 1.0, 0.8);
+      check (std::fabs (zcFreq (bs, 20000, 36000) - 55) < 20, "bass: low note keeps its fundamental (A1 = 55 Hz)"); }
+    // level and tone against real Web Audio: the same note (A3, vel 0.8, saw, cutoff .55, release .4) rendered by Chromium's OfflineAudioContext with the page's graph
+    { struct Ref { InstType t; const char* n; double a, b, c; };       // rms over 0-0.1 s, 0.5-0.8 s and 0.85-1.0 s (note released at 0.8 s)
+      const Ref ref[] = { { InstType::Synth, "synth", .0856, .0536, .0206 }, { InstType::Bass, "bass", .1241, .1106, .0377 }, { InstType::Pad, "pad", .0070, .0448, .0119 }, { InstType::Keys, "keys", .0990, .0370, .0122 } };
+      for (const auto& r : ref)
+      {
+          auto x = play (r.t, [] (InstSpec& p) { p.setStr ("wave", "sawtooth"); p.setNum ("cutoff", 0.55); p.setNum ("rel", 0.4); }, 57, 0.8f, 2.0, 0.8);
+          const double a = rms (x, 0, 4800), b = rms (x, 24000, 38400), c = rms (x, 40800, 48000); char m[96];
+          std::printf ("      %s: %.4f %.4f %.4f (Web Audio %.4f %.4f %.4f)\n", r.n, a, b, c, r.a, r.b, r.c);
+          std::snprintf (m, sizeof m, "%s: within 8%% of the page's Web Audio level", r.n);
+          check (std::fabs (a / r.a - 1) < 0.08 && std::fabs (b / r.b - 1) < 0.08 && std::fabs (c / r.c - 1) < 0.08, m);
+      } }
+    // 30 notes at once on every basic instrument: the voice pool steals instead of growing, the result stays bounded
+    { bool ok = true;
+      for (InstType ty : { InstType::Synth, InstType::Bass, InstType::Pad, InstType::Keys })
+      {
+          InstSpec p; p.init (ty); auto in = makeInst (ty, SR); std::vector<float> L (512), R (512); double mx = 0;
+          for (int i = 0; i < 30; ++i) in->noteOn (40 + i, 1.0f, p);
+          for (int b = 0; b < 100; ++b) { in->render (L.data(), R.data(), 512, p); for (float x : L) mx = std::max (mx, (double) std::fabs (x)); }
+          in->allOff(); in->render (L.data(), R.data(), 512, p);
+          ok = ok && mx > 0.01 && mx < 6.0 && rms (L, 0, 512) == 0.0;
+      }
+      check (ok, "basic instruments: 30 notes at once stay bounded; allOff silences"); }
+    // names the page uses
+    check (instTypeFromName ("synth") == InstType::Synth && instTypeFromName ("keys") == InstType::Keys && instTypeFromName ("nope") == InstType::None, "inst names map to types");
     // presets from the page: all must stay finite and bounded
     { struct Pre { const char* w; int uni; double det, wid, sub, fm, fmr; const char* ft; double cut, res, fenv, fdec, dive, divet, vib, vrate, drive, clip; const char* mode; double atk, dec, sus, rel; };
       const Pre pre[] = {
