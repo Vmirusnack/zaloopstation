@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -14,7 +15,7 @@ namespace le
 {
 constexpr double kPiD = 3.14159265358979323846;
 
-enum class FxType { None, Eq, Comp, Delay, Limiter, Filter, Reverb, Chorus, Phaser, Trem, Dist, Ott, Ladder };
+enum class FxType { None, Eq, Comp, Delay, Limiter, Filter, Reverb, Chorus, Phaser, Trem, Dist, Ott, Ladder, HarmDist };
 
 struct PDef { const char* k; float def; };
 
@@ -32,19 +33,22 @@ inline const std::vector<PDef>& fxDefs (FxType t)
         tre { { "rate", 5 }, { "depth", 0.6f } },
         dis { { "drive", 12 }, { "tone", 5000 }, { "mix", 1 } },
         ott { { "depth", 0.7f }, { "time", 0.5f }, { "up", 1 }, { "down", 1 }, { "low", 0 }, { "mid", 0 }, { "high", 0 }, { "inG", 0 }, { "outG", 0 }, { "mix", 1 } },
-        lad { { "mode", 0 }, { "cut", 800 }, { "res", 0.4f }, { "drive", 6 }, { "env", 0 }, { "lfoR", 1 }, { "lfoD", 0 }, { "mix", 1 } };
+        lad { { "mode", 0 }, { "cut", 800 }, { "res", 0.4f }, { "drive", 6 }, { "env", 0 }, { "lfoR", 1 }, { "lfoD", 0 }, { "mix", 1 } },
+        hd { { "band", 1 }, { "freq", 2500 }, { "q", 0.8f }, { "mode", 0 }, { "drive", 18 }, { "bias", 0 }, { "h2", 0 }, { "h3", 0 }, { "h4", 0 }, { "h5", 0 }, { "h6", 0 }, { "h7", 0 }, { "h8", 0 }, { "h9", 0 },
+             { "tone", 20000 }, { "auto", 0 }, { "mix", 1 }, { "out", 0 }, { "listen", 0 }, { "lsh", 0 }, { "lrate", 1 }, { "lsync", 0 }, { "ld", 0 }, { "lf", 0 }, { "lb", 0 }, { "lm", 0 },
+             { "eat", 5 }, { "erl", 120 }, { "ed", 0 }, { "ef", 0 }, { "eb", 0 }, { "em", 0 }, { "bpm", 140 } };
     switch (t)
     {
         case FxType::Eq: return eq; case FxType::Comp: return comp; case FxType::Delay: return delay; case FxType::Limiter: return lim;
         case FxType::Filter: return filt; case FxType::Reverb: return rev; case FxType::Chorus: return cho; case FxType::Phaser: return pha;
-        case FxType::Trem: return tre; case FxType::Dist: return dis; case FxType::Ott: return ott; case FxType::Ladder: return lad; default: return none;
+        case FxType::Trem: return tre; case FxType::Dist: return dis; case FxType::Ott: return ott; case FxType::Ladder: return lad; case FxType::HarmDist: return hd; default: return none;
     }
 }
 
 inline FxType fxTypeFromName (const std::string& n)
 {
     static const struct { const char* n; FxType t; } m[] = { { "eq", FxType::Eq }, { "comp", FxType::Comp }, { "delay", FxType::Delay }, { "limiter", FxType::Limiter }, { "filter", FxType::Filter },
-        { "reverb", FxType::Reverb }, { "chorus", FxType::Chorus }, { "phaser", FxType::Phaser }, { "trem", FxType::Trem }, { "dist", FxType::Dist }, { "ott", FxType::Ott }, { "ladder", FxType::Ladder } };
+        { "reverb", FxType::Reverb }, { "chorus", FxType::Chorus }, { "phaser", FxType::Phaser }, { "trem", FxType::Trem }, { "dist", FxType::Dist }, { "ott", FxType::Ott }, { "ladder", FxType::Ladder }, { "hdist", FxType::HarmDist } };
     for (auto& e : m) if (n == e.n) return e.t;
     return FxType::None;
 }
@@ -52,14 +56,15 @@ inline FxType fxTypeFromName (const std::string& n)
 // the effect names the engine can run (sent to the page in the hello message, so the page keeps tracks with other effects in its own audio)
 inline const std::vector<std::string>& fxSupported()
 {
-    static const std::vector<std::string> v = { "eq", "comp", "delay", "limiter", "filter", "reverb", "chorus", "phaser", "trem", "dist", "ott", "ladder" };
+    static const std::vector<std::string> v = { "eq", "comp", "delay", "limiter", "filter", "reverb", "chorus", "phaser", "trem", "dist", "ott", "ladder", "hdist" };
     return v;
 }
 
 struct FxSpec
 {
     FxType type = FxType::None; bool on = true;
-    std::array<float, 16> v {};
+    int keyTrack = 0;                 // external sidechain: id of the track whose signal the compressor listens to (0 = its own input)
+    std::array<float, 40> v {};
     void init (FxType t) { type = t; v.fill (0.0f); const auto& d = fxDefs (t); for (size_t i = 0; i < d.size() && i < v.size(); ++i) v[i] = d[i].def; }
     bool setNum (const std::string& key, double x) { const auto& d = fxDefs (type); for (size_t i = 0; i < d.size(); ++i) if (key == d[i].k) { v[i] = (float) x; return true; } return false; }
     // text options (same order as the page): filter mode, compressor style and auto gain
@@ -68,6 +73,16 @@ struct FxSpec
         if (type == FxType::Filter && key == "mode") { v[0] = s == "highpass" ? 1.0f : s == "bandpass" ? 2.0f : 0.0f; return true; }
         if (type == FxType::Comp && key == "style") { static const char* o[] = { "clean", "classic", "opto", "vocal", "mastering", "bus", "punch", "pumping" }; for (int i = 0; i < 8; ++i) if (s == o[i]) { v[10] = (float) i; return true; } return false; }
         if (type == FxType::Ladder && key == "mode") { static const char* o[] = { "LP 24 (Moog)", "LP 18 (Acid)", "LP 12", "BP", "HP 24" }; for (int i = 0; i < 5; ++i) if (s == o[i]) { v[0] = (float) i; return true; } return false; }
+        if (type == FxType::HarmDist)
+        {
+            static const std::vector<const char*> band { "Full range", "Band", "Low shelf", "High shelf" }, mode { "Soft", "Tube", "Hard clip", "Fold", "Diode", "Fuzz", "Rectify", "Bit" }, onOff { "On", "Off" }, listen { "Off", "Band only" },
+                lsh { "Sine", "Triangle", "Saw", "Square", "Random" }, lsync { "Free (Hz)", "1 bar", "1/2", "1/4", "1/8", "1/16" };
+            static const float beats[] = { 0, 4, 2, 1, 0.5f, 0.25f };
+            const std::vector<const char*>* o = key == "band" ? &band : key == "mode" ? &mode : key == "auto" ? &onOff : key == "listen" ? &listen : key == "lsh" ? &lsh : key == "lsync" ? &lsync : nullptr;
+            if (o == nullptr) return false;
+            for (size_t i = 0; i < o->size(); ++i) if (s == (*o)[i]) return setNum (key, key == "lsync" ? (double) beats[i] : (double) i);
+            return false;
+        }
         if (type == FxType::Comp && key == "auto") { v[11] = s == "on" ? 1.0f : 0.0f; return true; }
         return false;
     }
@@ -109,13 +124,15 @@ public:
     virtual ~Fx() = default;
     virtual void prepare (double sampleRate) { sr = sampleRate; }
     virtual void process (float* L, float* R, int n, const FxSpec& p) = 0;
+    // same as process(), with a key signal (another track's sound) for effects that can listen to one; the others ignore it
+    virtual void processKey (float* L, float* R, const float* kL, const float* kR, int n, const FxSpec& p) { (void) kL; (void) kR; process (L, R, n, p); }
     virtual int latency() const { return 0; }
 protected:
     double sr = 48000;
     // true when the parameters differ from the last call (so coefficients are recomputed only when needed)
     bool changed (const FxSpec& p) { if (haveLast && p.v == last) return false; last = p.v; haveLast = true; return true; }
 private:
-    std::array<float, 16> last {}; bool haveLast = false;
+    std::array<float, 40> last {}; bool haveLast = false;
 };
 
 // ---- channel EQ: low shelf, two bells, high shelf --------------------------------------------------------------------
@@ -144,7 +161,8 @@ private:
 class CompFx : public Fx
 {
 public:
-    void process (float* L, float* R, int n, const FxSpec& p) override
+    void process (float* L, float* R, int n, const FxSpec& p) override { processKey (L, R, nullptr, nullptr, n, p); }
+    void processKey (float* L, float* R, const float* kL, const float* kR, int n, const FxSpec& p) override
     {
         const double thr = p.v[0], ratio = std::max (1.0f, p.v[1]), knee = p.v[2], range = p.v[3], hold = p.v[6] * 0.001 * sr, mix = p.v[9];
         const double att = std::exp (-1.0 / std::max (1.0, p.v[4] * 0.001 * sr)), rel = std::exp (-1.0 / std::max (1.0, p.v[5] * 0.001 * sr));
@@ -154,7 +172,7 @@ public:
         for (int i = 0; i < n; ++i)
         {
             const double dl = L[i], dr = R[i];
-            const double sl = hp.run (0, dl), sr_ = hp.run (1, dr);
+            const double sl = hp.run (0, kL ? kL[i] : dl), sr_ = hp.run (1, kR ? kR[i] : dr);
             const double lev = 20.0 * std::log10 (std::max (1e-9, std::max (std::fabs (sl), std::fabs (sr_))));
             const double over = lev - thr;
             double gr = 0;
@@ -457,6 +475,130 @@ private:
     double s[2][4] {}; double xpv[2] {}; double env = 0, ph = 0, g0 = -1;
 };
 
+// ---- Harmonic Distortion (same maths as the page's ls-dist worklet) --------------------------------------------------------------------------
+// The chosen band (or everything below / above a frequency) is split off, distorted with 4x oversampling and put back next to the untouched rest.
+// Eight shaper characters, a Chebyshev harmonic section (H2..H9), an LFO and an envelope follower that move drive, frequency, bias and mix.
+class HarmDistFx : public Fx
+{
+public:
+    HarmDistFx() { initTables(); for (int c = 0; c < 2; ++c) reset (ch[c]); }
+    int latency() const override { return kLat; }
+    void process (float* L, float* R, int n, const FxSpec& p) override
+    {
+        const int band = (int) p.v[0], mode = (int) p.v[3], listen = (int) p.v[18], autoLv = (int) p.v[15];
+        double H[8]; bool hAny = false; for (int i = 0; i < 8; ++i) { H[i] = p.v[6 + i]; hAny = hAny || H[i] > 0; }
+        const double freqP = p.v[1], qP = p.v[2], driveP = p.v[4], biasP = p.v[5], toneP = p.v[14], mixP = p.v[16], outP = p.v[17], lrate = p.v[20], lsync = p.v[21];
+        const double ld = p.v[22], lf = p.v[23], lb = p.v[24], lm = p.v[25], eat = p.v[26], erl = p.v[27], ed = p.v[28], ef = p.v[29], eb = p.v[30], em = p.v[31], bpm = p.v[32];
+        constexpr int SUB = 32;
+        for (int s0 = 0; s0 < n; s0 += SUB)
+        {
+            const int m = std::min (SUB, n - s0); const double dt = m / sr;
+            // modulation sources
+            double lv; const int ls = (int) p.v[19]; const double rate = lsync > 0 ? (bpm / 60.0) / lsync : lrate;
+            if (lsync > 0) { lph = std::fmod (std::fmod (clock * rate, 1.0) + 1.0, 1.0); }
+            else { lph += rate * dt; if (lph >= 1) { lph -= std::floor (lph); lh = rnd(); } }
+            const double ph = lph;
+            switch (ls) { case 0: lv = std::sin (6.283185307179586 * ph); break; case 1: lv = ph < .25 ? 4 * ph : ph < .75 ? 2 - 4 * ph : 4 * ph - 4; break; case 2: lv = 2 * ph - 1; break; case 3: lv = ph < .5 ? 1 : -1; break; default: lv = lh; }
+            const double ev = clampd ((20 * std::log10 (env + 1e-6) + 50) / 50, 0, 1);
+            const double dMod = lv * ld + ev * ed, fMod = lv * lf + ev * ef, bMod = lv * lb + ev * eb, mMod = lv * lm + ev * em;
+            const double driveDb = clampd (driveP + dMod * 24, 0, 66), g1 = std::pow (10.0, driveDb / 20), bias = clampd (biasP + bMod, -1, 1), mix = clampd (mixP + mMod, 0, 1);
+            const double g0 = curDrive < 0 ? g1 : curDrive, mx0 = curMix < -0.5 ? mix : curMix; curDrive = g1; curMix = mix;
+            const double fr = clampd (freqP * std::pow (2.0, fMod * 3), 30, std::min (18000.0, .45 * sr));
+            const double ww = std::tan (kPiD * fr / sr), kk = band == 1 ? 1 / clampd (qP, .2, 12) : 1.414, a1 = 1 / (1 + ww * (ww + kk)), a2 = ww * a1, a3 = ww * a2;
+            const double og = std::pow (10.0, outP / 20), tOnF = toneP, tOn = tOnF < 19000, tco = 1 - std::exp (-6.283185307179586 * std::min (tOnF, .45 * sr) / sr), dcc = 6.283185307179586 * 3 / sr;
+            const double eca = 1 - std::exp (-1 / (sr * std::max (.0001, eat / 1000))), ecr = 1 - std::exp (-1 / (sr * std::max (.001, erl / 1000))), ag = 1 - std::exp (-1 / (sr * .12));
+            for (int c = 0; c < 2; ++c)
+            {
+                Chan& st = ch[c]; float* dst = c ? R : L; double A = st.a, B = st.b;
+                for (int i = 0; i < m; ++i)
+                {
+                    const double x = dst[s0 + i], f = (double) i / m, g = g0 + (g1 - g0) * f, mx = mx0 + (mix - mx0) * f;
+                    double b;
+                    if (band == 0) b = x;
+                    else { const double v3 = x - B, v1 = a1 * A + a2 * v3, v2 = B + a2 * A + a3 * v3; A = 2 * v1 - A; B = 2 * v2 - B; b = band == 1 ? kk * v1 : band == 2 ? v2 : x - kk * v1 - v2; }
+                    const double u = b * g + bias; double y = 0;
+                    st.u1.push (u);
+                    for (int j = 0; j < 2; ++j)
+                    {
+                        st.u2.push (j ? st.u1.o1 : st.u1.o0);
+                        for (int q = 0; q < 2; ++q)
+                        {
+                            const double z = q ? st.u2.o1 : st.u2.o0;
+                            double w = shape (mode, z);
+                            if (hAny)
+                            {
+                                const double sx = w < -1 ? -1 : w > 1 ? 1 : w; double t0 = 1, t1 = sx, acc = 0;
+                                for (int nn = 2; nn <= 9; ++nn) { const double t2 = 2 * sx * t1 - t0; t0 = t1; t1 = t2; const double hh = H[nn - 2]; if (hh > 0) acc += hh * (t2 - (nn % 2 ? 0 : (nn % 4 == 0 ? 1 : -1))); }
+                                w += .7 * acc;
+                            }
+                            double r; if (st.d2.push (w, r)) { double r2; if (st.d1.push (r, r2)) y = r2; }
+                        }
+                    }
+                    st.dc += dcc * (y - st.dc); y -= st.dc;
+                    if (tOn) { st.t1 += tco * (y - st.t1); st.t2 += tco * (st.t1 - st.t2); y = st.t2; }
+                    if (autoLv == 0) { eIn += ag * (b * b - eIn); eOut += ag * (y * y - eOut); const double tg = eOut > 1e-10 ? std::sqrt (eIn / eOut) : 1.0; gA += .0015 * (clampd (tg, .03, 8) - gA); y *= gA; }
+                    const int dp = st.dp; st.dx[dp] = x; st.db[dp] = b; st.dp = (dp + 1) % kDLen;
+                    const double LAT = kLat; const int li = (int) std::floor (LAT); const double lf2 = LAT - li; const int ia = (dp - li + kDLen * 2) % kDLen, ib = (ia - 1 + kDLen) % kDLen;
+                    const double dxv = st.dx[ia] * (1 - lf2) + st.dx[ib] * lf2, dbv = st.db[ia] * (1 - lf2) + st.db[ib] * lf2;
+                    dst[s0 + i] = (float) ((listen ? y * mx : dxv + mx * (y - dbv)) * og);
+                    const double ax = std::fabs (x); if (c == 0 || ax > env) env += (ax > env ? eca : ecr) * (ax - env);
+                }
+                st.a = std::fabs (A) < 1e-15 ? 0 : A; st.b = std::fabs (B) < 1e-15 ? 0 : B;
+            }
+            clock += dt;
+        }
+    }
+private:
+    static constexpr int K = 8, kDLen = 256, kLat = 23;
+    static double clampd (double x, double a, double b) { return x < a ? a : x > b ? b : x; }
+    static double& cu (int k) { static double t[K]; return t[k]; }
+    static double& gd (int k) { static double t[K]; return t[k]; }
+    static void initTables()
+    {
+        static bool done = false; if (done) return;
+        double s = 0;
+        for (int k = 0; k < K; ++k) { const double d = k + .5, w = .42 + .5 * std::cos (kPiD * d / K) + .08 * std::cos (2 * kPiD * d / K); cu (k) = (k % 2 ? -1 : 1) / (kPiD * d) * w; s += cu (k); }
+        for (int k = 0; k < K; ++k) cu (k) *= .5 / s;
+        s = 0;
+        for (int k = 0; k < K; ++k) { const double mm = 2 * k + 1, w = .42 + .5 * std::cos (kPiD * mm / (2 * K)) + .08 * std::cos (2 * kPiD * mm / (2 * K)); gd (k) = (k % 2 ? -1 : 1) / (kPiD * mm) * w; s += gd (k); }
+        for (int k = 0; k < K; ++k) gd (k) *= .25 / s;
+        done = true;
+    }
+    struct Up
+    {
+        double b[4 * K] {}; int p = 0; double o0 = 0, o1 = 0;
+        void push (double x) { p = p == 0 ? 2 * K - 1 : p - 1; b[p] = x; b[p + 2 * K] = x; double s = 0; for (int k = 0; k < K; ++k) s += cu (k) * (b[p + K + k] + b[p + K - 1 - k]); o0 = b[p + K]; o1 = s; }
+    };
+    struct Dn
+    {
+        double b[8 * K] {}; int p = 0; int odd = 0;
+        bool push (double x, double& out)
+        {
+            const int N = 4 * K; p = p == 0 ? N - 1 : p - 1; b[p] = x; b[p + N] = x; odd ^= 1; if (odd) return false;
+            double s = .5 * b[p + 2 * K - 1]; for (int k = 0; k < K; ++k) s += gd (k) * (b[p + 2 * K - 2 - 2 * k] + b[p + 2 * K + 2 * k]); out = s; return true;
+        }
+    };
+    struct Chan { Up u1, u2; Dn d2, d1; double a = 0, b = 0, dc = 0, t1 = 0, t2 = 0, dx[kDLen] {}, db[kDLen] {}; int dp = 0; };
+    static void reset (Chan& c) { c = Chan(); c.d1.odd = 1; }
+    static double shape (int m, double u)
+    {
+        switch (m)
+        {
+            case 0: { const double x = u < -3 ? -3 : u > 3 ? 3 : u; return x * (27 + x * x) / (27 + 9 * x * x); }
+            case 1: { if (u >= 0) { const double x = u > 3 ? 3 : u; return x * (27 + x * x) / (27 + 9 * x * x); } const double x = (u < -3 ? -3 : u) * .7; return 1.2 * x * (27 + x * x) / (27 + 9 * x * x); }
+            case 2: return u < -1 ? -1 : u > 1 ? 1 : u;
+            case 3: return std::sin (u * 1.5707963);
+            case 4: return u >= 0 ? 1 - std::exp (u > 20 ? -20 : -u) : -.6 * (1 - std::exp (u < -20 ? -12 : .6 * u));
+            case 5: { const double x = u < -6 ? -6 : u > 6 ? 6 : u, s = x * (27 + x * x) / (27 + 9 * x * x); return s >= 0 ? std::sqrt (s) : -std::sqrt (-s); }
+            case 6: { const double x = u < -3 ? -3 : u > 3 ? 3 : u, s = x * (27 + x * x) / (27 + 9 * x * x); return .55 * s + .9 * (std::fabs (s) - .5); }
+            default: { const double x = u < -3 ? -3 : u > 3 ? 3 : u, s = x * (27 + x * x) / (27 + 9 * x * x); return std::round (s * 12) / 12; }
+        }
+    }
+    double rnd() { uint32_t x = seed; x ^= x << 13; x ^= x >> 17; x ^= x << 5; seed = x; return (double) seed / 2147483648.0 - 1; }
+    Chan ch[2];
+    double env = 0, lph = 0, lh = 0, eIn = 0, eOut = 0, gA = 1, curDrive = -1, curMix = -1, clock = 0; uint32_t seed = 1234567;
+};
+
 inline std::shared_ptr<Fx> makeFx (FxType t, double sr)
 {
     std::shared_ptr<Fx> f;
@@ -465,7 +607,7 @@ inline std::shared_ptr<Fx> makeFx (FxType t, double sr)
         case FxType::Eq: f = std::make_shared<EqFx>(); break; case FxType::Comp: f = std::make_shared<CompFx>(); break; case FxType::Delay: f = std::make_shared<DelayFx>(); break;
         case FxType::Limiter: f = std::make_shared<LimiterFx>(); break; case FxType::Filter: f = std::make_shared<FilterFx>(); break; case FxType::Reverb: f = std::make_shared<ReverbFx>(); break;
         case FxType::Chorus: f = std::make_shared<ChorusFx>(); break; case FxType::Phaser: f = std::make_shared<PhaserFx>(); break; case FxType::Trem: f = std::make_shared<TremFx>(); break;
-        case FxType::Dist: f = std::make_shared<DistFx>(); break; case FxType::Ott: f = std::make_shared<OttFx>(); break; case FxType::Ladder: f = std::make_shared<LadderFx>(); break; default: return nullptr;
+        case FxType::Dist: f = std::make_shared<DistFx>(); break; case FxType::Ott: f = std::make_shared<OttFx>(); break; case FxType::Ladder: f = std::make_shared<LadderFx>(); break; case FxType::HarmDist: f = std::make_shared<HarmDistFx>(); break; default: return nullptr;
     }
     f->prepare (sr);
     return f;

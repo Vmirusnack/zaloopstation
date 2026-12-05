@@ -114,6 +114,17 @@ int main()
           std::snprintf (m, sizeof m, "%s: within 8%% of the page's Web Audio level", r.n);
           check (std::fabs (a / r.a - 1) < 0.08 && std::fabs (b / r.b - 1) < 0.08 && std::fabs (c / r.c - 1) < 0.08, m);
       } }
+    // FX Riser / Impact: levels over time against Chromium's Web Audio render of the page's graph (A1, vel 0.8, tone .35, res 2.5, level .8, note of 2 s), rms per 0.3 s
+    { struct R { const char* k; double v[8]; };
+      const R ref[] = { { "riser", { .0019, .0035, .0067, .0133, .0266, .0533, .0753, 0 } }, { "down", { .0821, .0421, .0202, .0104, .0054, .0028, .0014, 0 } }, { "impact", { .2995, .1221, .0505, .0212, .0089, .0037, .0015, .0006 } } };
+      for (const auto& r : ref)
+      {
+          InstSpec p; p.init (InstType::Sfx); p.setStr ("kind", r.k); auto in = makeInst (InstType::Sfx, SR); std::vector<float> L (3 * 48000), Rr (3 * 48000);
+          in->noteOnLen (45, 0.8f, p, 96000); for (size_t i = 0; i < L.size(); i += 128) in->render (L.data() + i, Rr.data() + i, (int) std::min<size_t> (128, L.size() - i), p);
+          bool ok = true; for (int w = 0; w < 8; ++w) { const double a = rms (L, (size_t) (w * 0.3 * 48000), (size_t) ((w + 1) * 0.3 * 48000)); if (r.v[w] == 0 ? a > 1e-4 : std::fabs (a / r.v[w] - 1) > 0.1) ok = false; }
+          char m[80]; std::snprintf (m, sizeof m, "sfx %s: level curve matches Web Audio (within 10%%)", r.k); check (ok && finite (L, 2.0f), m);
+      }
+      InstSpec p; p.init (InstType::Sfx); check (p.setStr ("kind", "down") && p.v[0] == 1 && instTypeFromName ("sfx") == InstType::Sfx, "sfx: kind names map like the page"); }
     // 30 notes at once on every basic instrument: the voice pool steals instead of growing, the result stays bounded
     { bool ok = true;
       for (InstType ty : { InstType::Synth, InstType::Bass, InstType::Pad, InstType::Keys })

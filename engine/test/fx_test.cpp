@@ -102,6 +102,31 @@ int main()
           for (float x : o2) if (! std::isfinite (x) || std::fabs (x) > 60.0f) { ok = false; std::printf ("   unstable (extreme) type %d\n", (int) t); break; }
       }
       check (ok, "all effects: finite output on noise with default and extreme settings"); }
+    // Harmonic Distortion: band mode only changes the chosen band; full range distorts everything; a quiet input stays clean; listen = band only
+    {
+        auto sine = [] (double f, double a, size_t n) { std::vector<float> v (n); for (size_t i = 0; i < n; ++i) v[i] = (float) (a * std::sin (2 * kPiD * f * (double) i / SR)); return v; };
+        auto run = [&] (std::vector<float> x, const std::function<void (FxSpec&)>& cfg)
+        {
+            FxSpec sp; sp.init (FxType::HarmDist); cfg (sp); auto fx = makeFx (FxType::HarmDist, SR); std::vector<float> y = x;
+            for (size_t i = 0; i + 128 <= x.size(); i += 128) { fx->process (x.data() + i, y.data() + i, 128, sp); }   // (L = x copy, R = y) keeps both channels alive
+            return x;
+        };
+        auto mix2 = [&] (double f1, double f2) { auto a = sine (f1, 0.5, 48000), b = sine (f2, 0.3, 48000); for (size_t i = 0; i < a.size(); ++i) a[i] += b[i]; return a; };
+        const auto in = mix2 (200, 6000);
+        auto bandOnly = run (in, [] (FxSpec& s) { s.setStr ("band", "Band"); s.setNum ("freq", 6000); s.setNum ("q", 2); s.setNum ("drive", 30); s.setStr ("auto", "Off"); });
+        auto full = run (in, [] (FxSpec& s) { s.setStr ("band", "Full range"); s.setNum ("drive", 30); s.setStr ("auto", "Off"); });
+        auto clean = run (in, [] (FxSpec& s) { s.setStr ("band", "Band"); s.setNum ("freq", 6000); s.setNum ("drive", 0); s.setNum ("mix", 0); });
+        // 200 Hz part: measure with a one-bin DFT over the second half
+        auto bin = [] (const std::vector<float>& v, double f) { double re = 0, im = 0; for (size_t i = 24000; i < 48000; ++i) { re += v[i] * std::cos (2 * kPiD * f * (double) i / SR); im += v[i] * std::sin (2 * kPiD * f * (double) i / SR); } return std::sqrt (re * re + im * im) / 12000.0; };
+        check (std::fabs (bin (bandOnly, 200) / bin (in, 200) - 1) < 0.05, "harmonic distortion: a band at 6 kHz leaves the 200 Hz part alone");
+        check (std::fabs (bin (full, 200) / bin (in, 200) - 1) > 0.05, "harmonic distortion: full range distorts the 200 Hz part");
+        check (bin (clean, 200) > 0.2 && std::fabs (bin (clean, 6000) / bin (in, 6000) - 1) < 0.05, "harmonic distortion: mix 0 passes the sound through (23 samples later)");
+        auto h3 = run (sine (500, 0.5, 48000), [] (FxSpec& s) { s.setStr ("band", "Full range"); s.setNum ("drive", 0); s.setNum ("h3", 0.6); s.setStr ("auto", "Off"); });
+        auto h0 = run (sine (500, 0.5, 48000), [] (FxSpec& s) { s.setStr ("band", "Full range"); s.setNum ("drive", 0); s.setStr ("auto", "Off"); });
+        std::printf ("      h3 bin %.5f vs %.5f\n", bin (h3, 1500), bin (h0, 1500)); check (bin (h3, 1500) > bin (h0, 1500) * 3, "harmonic distortion: H3 adds the third harmonic");
+        bool fin = true; for (float v : full) fin = fin && std::isfinite (v) && std::fabs (v) < 8; check (fin, "harmonic distortion: stays finite and bounded at 30 dB drive");
+        FxSpec sp; sp.init (FxType::HarmDist); check (sp.setStr ("mode", "Fold") && sp.v[3] == 3 && sp.setStr ("lsync", "1/4") && sp.v[21] == 1 && ! sp.setStr ("mode", "nope"), "harmonic distortion: option names map like the page");
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

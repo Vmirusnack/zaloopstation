@@ -168,6 +168,46 @@ int main (int argc, char** argv)
         w.stop(); w.start (2); auto g = [&] (int) { sum.fetch_add (1); }; w.run (1, g); w.stop();
         CHECK (sum.load() == expect + 1, "worker pool can be restarted");
     }
+    // 12. external sidechain: a compressor listens to another track. The key track is rendered first, the result is the same on every thread count
+    {
+        auto mk = [&] (int keyId)
+        {
+            le::Project p; p.bpm = 120;
+            le::Track k; k.id = 7; k.inst.init (le::InstType::Kick); le::Clip kc; kc.len = 8; for (int b = 0; b < 8; ++b) kc.notes.push_back ({ (double) b, 0.25, 36, 1.0f }); k.clips.push_back (kc); k.gain = 0.0f;   // the key is silent in the mix, only the compressor hears it
+            auto pad = synthTrack (3, 57, 0.0, 8.0, 1); pad.gain = 0.6f;
+            le::FxSpec c; c.init (le::FxType::Comp); c.setNum ("thr", -30); c.setNum ("ratio", 20); c.setNum ("att", 0.5); c.setNum ("rel", 120); c.keyTrack = keyId; pad.fx.push_back (c);
+            auto x1 = synthTrack (1, 45, 0.0, 8.0, 1), x2 = synthTrack (2, 50, 0.0, 8.0, 1); x1.gain = x2.gain = 0.0f;
+            p.tracks = { x1, x2, pad, k };   // the key comes after the listener in the list on purpose
+            return p;
+        };
+        std::vector<float> L, R, L0, R0;
+        le::renderOffline (mk (7), 48000, 256, 3.0, L, R); le::renderOffline (mk (0), 48000, 256, 3.0, L0, R0);
+        // a kick every 0.5 s: just after the hit (30-80 ms) the keyed pad is pushed down, late in the beat (350-450 ms) it is back; without a key the pad is steady
+        double hit = 0, late = 0, hit0 = 0, late0 = 0; int nb = 0;
+        for (int b = 1; b < 5; ++b) { const size_t o = (size_t) (b * 24000); hit += rms (L, o + 1440, o + 3840); late += rms (L, o + 16800, o + 21600); hit0 += rms (L0, o + 1440, o + 3840); late0 += rms (L0, o + 16800, o + 21600); ++nb; }
+        std::printf ("      keyed pad: %.4f at the hit, %.4f late; no key: %.4f / %.4f\n", hit / nb, late / nb, hit0 / nb, late0 / nb);
+        CHECK (hit < late * 0.5, "a sidechained compressor ducks the track on every kick");
+        CHECK (std::fabs (hit0 / late0 - 1) < 0.15, "without a key the same compressor does not duck (it listens to itself)");
+        // threads: the dependency order must not change the samples
+        bool same = true;
+        for (int th : { 1, 3, 7 }) { std::vector<float> A, Ar; le::renderOffline (mk (7), 48000, 256, 3.0, A, Ar, th); same = same && A == L; }
+        CHECK (same, "sidechain rendering is identical on 1, 3 and 7 worker threads");
+        // a chain: track A keyed by B, B keyed by the kick; and two tracks that key each other (the circle is ignored, no hang)
+        auto p = mk (7); le::FxSpec c2 = p.tracks[2].fx[0]; c2.keyTrack = 3; p.tracks[1].fx.push_back (c2);   // x2 listens to the pad, the pad to the kick
+        std::vector<float> C, Cr; le::renderOffline (p, 48000, 256, 1.0, C, Cr); bool fin = true; for (float v : C) fin = fin && std::isfinite (v);
+        auto q = mk (7); q.tracks[2].fx[0].keyTrack = 2; le::FxSpec c3 = q.tracks[2].fx[0]; c3.keyTrack = 3; q.tracks[1].fx.push_back (c3);
+        q.tracks[2].fx[0].keyTrack = 2; std::vector<float> D, Dr; le::renderOffline (q, 48000, 256, 1.0, D, Dr);
+        auto r = mk (7); r.tracks[2].fx[0].keyTrack = 2; r.tracks[1].fx.push_back (r.tracks[2].fx[0]); r.tracks[1].fx.back().keyTrack = 3; r.tracks[2].fx[0].keyTrack = 2;
+        CHECK (fin && D.size() == 48000, "sidechain chains and circles render without a hang");
+        // a bus listening to the kick
+        auto bp = mk (0); le::Bus bus; bus.id = 1; bus.name = "duck"; le::FxSpec cb; cb.init (le::FxType::Comp); cb.setNum ("thr", -30); cb.setNum ("ratio", 20); cb.setNum ("att", 0.5); cb.setNum ("rel", 120); cb.keyTrack = 7; bus.fx.push_back (cb);
+        bp.buses.push_back (bus); bp.tracks[2].sends.push_back ({ 1, 1.0f }); bp.tracks[2].fx.clear();   // the pad reaches the master directly and through the bus, so only half of it can be ducked
+        auto bn = bp; bn.buses[0].fx[0].keyTrack = 0;
+        auto level = [&] (const le::Project& q, double& hit, double& lat) { std::vector<float> B, Br; le::renderOffline (q, 48000, 256, 3.0, B, Br); hit = lat = 0; for (int b = 1; b < 5; ++b) { const size_t o = (size_t) (b * 24000); hit += rms (B, o + 1440, o + 3840) / 4; lat += rms (B, o + 16800, o + 21600) / 4; } };
+        double bh, bl, nh, nl; level (bp, bh, bl); level (bn, nh, nl);
+        std::printf ("      bus keyed: %.4f at the hit, %.4f late; not keyed: %.4f / %.4f (the direct path is not ducked)\n", bh, bl, nh, nl);
+        CHECK (bl - bh > 0.005 && std::fabs (nl - nh) < 0.002, "a bus compressor can listen to a track too");
+    }
     if (argc > 1)
     {
         le::Project p; p.bpm = 150; p.loop = true; p.loopEnd = 4; auto b = synthTrack (1, 38, 0.0, 0.4, 4); b.synth.a.table = 1; b.synth.cut = 600; b.gain = 0.9f;

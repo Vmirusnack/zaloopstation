@@ -17,6 +17,7 @@ inline FxSpec fxFromJson (const Json& fv, std::vector<std::string>& unsupported)
     if (const Json* po = fv.get ("p"); po != nullptr && po->isObj())
         for (const auto& kv : po->o)
         {
+            if (kv.first == "sidechain") { f.keyTrack = kv.second.isStr() ? std::atoi (kv.second.s.c_str()) : (int) kv.second.num(); continue; }   // id of the track that keys a compressor
             if (kv.second.isStr()) f.setStr (kv.first, kv.second.s);
             else if (kv.second.isBool() || kv.second.isNum()) f.setNum (kv.first, kv.second.num());
         }
@@ -133,7 +134,7 @@ public:
         if (cmd == "hello")
             return "{\"t\":\"hello\",\"engine\":\"LoopEngine\",\"version\":" + jsonQuote (version) + ",\"device\":" + jsonQuote (dev.name)
                  + ",\"threads\":" + std::to_string (r.threads()) + ",\"sampleRate\":" + jsonNum (dev.sampleRate) + ",\"buffer\":" + std::to_string (dev.buffer)
-                 + ",\"latencyMs\":" + jsonNum (dev.latencyMs) + ",\"fx\":" + fxListJson() + ",\"inst\":" + instListJson() + "}\n";
+                 + ",\"latencyMs\":" + jsonNum (dev.latencyMs) + ",\"fx\":" + fxListJson() + ",\"inst\":" + instListJson() + ",\"sc\":true}\n";
         if (cmd == "project")
         {
             std::vector<std::string> un;

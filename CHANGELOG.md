@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1 (2026-12-05)
+
+### Sound engine
+- **Harmonic Distortion now runs in the native engine** (desktop and Android). It is a port of the page's own worklet and matches it to 1e-7.
+- **FX Riser, Downlifter, Noise sweep and Impact play in the engine.** The engine now knows how long a note is, so the sweep ends exactly with the note. Levels match Web Audio renders.
+- **External sidechain in the engine.** A compressor on a track, a bus or the master can listen to another track (for example the kick ducking a bass). Tracks that listen to each other are rendered in the right order and the result is identical on any number of threads.
+- Tracks tied together by a sidechain stay on the same side (engine or page) so the key signal is never missing.
+
 ## 1.2.0 (2026-12-05)
 
 ### Sound engine

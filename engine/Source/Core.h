@@ -257,7 +257,7 @@ public:
         {
             const auto& t = pl->proj.tracks[(size_t) i];
             auto& rt = pool[t.id];
-            if (! rt) { rt = std::make_unique<TrackRt>(); rt->synth = std::make_unique<ls::Synth> (tables); rt->synth->prepare (sr); rt->sl.assign ((size_t) blockMax, 0.0f); rt->sr_.assign ((size_t) blockMax, 0.0f); }
+            if (! rt) { rt = std::make_unique<TrackRt>(); rt->synth = std::make_unique<ls::Synth> (tables); rt->synth->prepare (sr); rt->sl.assign ((size_t) blockMax, 0.0f); rt->sr_.assign ((size_t) blockMax, 0.0f); rt->kl.assign ((size_t) blockMax, 0.0f); rt->kr.assign ((size_t) blockMax, 0.0f); }
             pl->rt[(size_t) i] = rt.get();
             pl->tfx[(size_t) i] = fxChain (t.fx, 1, t.id, nextFx);
             if (t.inst.type != InstType::None)
@@ -275,10 +275,28 @@ public:
                 {
                     if (n.start < 0 || n.start >= c.len) continue;
                     const double on = c.start + n.start, off = c.start + std::min (n.start + std::max (0.001, n.len), c.len);
-                    ev.push_back ({ (int64_t) std::ceil (on * pl->spb - 1e-6), n.pitch, n.vel, true });
-                    ev.push_back ({ (int64_t) std::ceil (off * pl->spb - 1e-6), n.pitch, 0.0f, false });
+                    const int64_t sOn = (int64_t) std::ceil (on * pl->spb - 1e-6), sOff = (int64_t) std::ceil (off * pl->spb - 1e-6);
+                    ev.push_back ({ sOn, n.pitch, n.vel, true, sOff - sOn });
+                    ev.push_back ({ sOff, n.pitch, 0.0f, false });
                 }
             std::stable_sort (ev.begin(), ev.end(), [] (const Ev& a, const Ev& b) { return a.sample != b.sample ? a.sample < b.sample : (a.on < b.on); });   // note-off before note-on
+        }
+        // sidechain keys: which track keys which insert, and in which order the tracks have to be rendered
+        {
+            auto idx = [&] (int id) { for (int j = 0; j < nt; ++j) if (pl->proj.tracks[(size_t) j].id == id) return j; return -1; };
+            auto keysOf = [&] (const std::vector<FxSpec>& fx, int self) { std::vector<int> k (fx.size(), -1); for (size_t i = 0; i < fx.size(); ++i) if (fx[i].type == FxType::Comp && fx[i].keyTrack > 0) { const int j = idx (fx[i].keyTrack); if (j != self) k[i] = j; } return k; };
+            pl->tkey.resize ((size_t) nt); pl->bkey.resize ((size_t) nb); pl->level.assign ((size_t) nt, 0); pl->keep.assign ((size_t) nt, 0); pl->maxLevel = 0;
+            for (int i = 0; i < nt; ++i) pl->tkey[(size_t) i] = keysOf (pl->proj.tracks[(size_t) i].fx, i);
+            bool again = true;
+            for (int round = 0; again && round <= nt; ++round)
+            {
+                again = false;
+                for (int i = 0; i < nt; ++i) for (int j : pl->tkey[(size_t) i]) if (j >= 0 && pl->level[(size_t) j] + 1 > pl->level[(size_t) i]) { pl->level[(size_t) i] = pl->level[(size_t) j] + 1; again = true; }
+            }
+            if (again) { for (auto& k : pl->tkey) std::fill (k.begin(), k.end(), -1); std::fill (pl->level.begin(), pl->level.end(), 0); }   // tracks that listen to each other in a circle: no sidechain
+            for (int l : pl->level) pl->maxLevel = std::max (pl->maxLevel, l);
+            for (int b = 0; b < nb; ++b) { pl->bkey[(size_t) b] = keysOf (pl->proj.buses[(size_t) b].fx, -1); for (int j : pl->bkey[(size_t) b]) if (j >= 0) pl->keep[(size_t) j] = 1; }
+            pl->mkey = keysOf (pl->proj.masterFx, -1); for (int j : pl->mkey) if (j >= 0) pl->keep[(size_t) j] = 1;
         }
         pl->loopStart = (int64_t) std::llround (pl->proj.loopStart * pl->spb);
         pl->loopEnd = std::max (pl->loopStart + 1, (int64_t) std::llround (pl->proj.loopEnd * pl->spb));
@@ -361,7 +379,7 @@ public:
         {
             BusRt& b = *P.brt[bi]; const Bus& bs = P.proj.buses[bi];
             for (int i = 0; i < n; ++i) { b.fl[(size_t) i] = (float) b.l[(size_t) i]; b.fr[(size_t) i] = (float) b.r[(size_t) i]; }
-            runChain (P.bfx[bi], bs.fx, b.fl.data(), b.fr.data(), n);
+            runChain (P.bfx[bi], bs.fx, b.fl.data(), b.fr.data(), n, &P, &P.bkey[bi], true);
             const double a = (std::clamp ((double) bs.pan, -1.0, 1.0) + 1.0) * ls::kPi * 0.25, tgl = bs.mute ? 0.0 : bs.gain * std::cos (a) * 1.41421356237, tgr = bs.mute ? 0.0 : bs.gain * std::sin (a) * 1.41421356237;
             if (! b.sm.init) { b.sm.gl = tgl; b.sm.gr = tgr; b.sm.init = true; }
             for (int i = 0; i < n; ++i)
@@ -378,15 +396,15 @@ public:
             mGain += (mt - mGain) * smoothCoef;
             L[i] = (float) (accL[(size_t) i] * mGain); R[i] = (float) (accR[(size_t) i] * mGain);
         }
-        runChain (P.mfx, P.proj.masterFx, L, R, n);
+        runChain (P.mfx, P.proj.masterFx, L, R, n, &P, &P.mkey, true);
         for (int i = 0; i < n; ++i) { pl_ = std::max (pl_, std::fabs (L[i])); pr_ = std::max (pr_, std::fabs (R[i])); }
         maxStore (mPeakL, pl_); maxStore (mPeakR, pr_);
         posBeats.store ((double) pos / P.spb);
     }
 
 private:
-    struct Ev { int64_t sample; int pitch; float vel; bool on; };
-    struct TrackRt { std::unique_ptr<ls::Synth> synth; std::vector<float> sl, sr_; };
+    struct Ev { int64_t sample; int pitch; float vel; bool on; int64_t len = 0; };   // len: samples until the note-off (on events), for instruments that plan ahead
+    struct TrackRt { std::unique_ptr<ls::Synth> synth; std::vector<float> sl, sr_, kl, kr; };   // kl/kr: the whole block's sound after the inserts, kept for buses and master that listen to this track
     struct Smooth { double gl = 0, gr = 0; bool init = false; };
     struct BusRt { std::vector<double> l, r; std::vector<float> fl, fr; Smooth sm; };
     using FxChain = std::vector<std::shared_ptr<Fx>>;
@@ -395,6 +413,8 @@ private:
         Project proj; double spb = 1; int64_t loopStart = 0, loopEnd = 1;
         std::vector<std::vector<Ev>> ev; std::vector<TrackRt*> rt;
         std::vector<FxChain> tfx, bfx; FxChain mfx; std::vector<std::shared_ptr<Inst>> inst; std::vector<BusRt*> brt; std::vector<std::vector<std::pair<int, float>>> sends;
+        // external sidechain: for every insert of a track / bus / master, the index of the track that keys it (-1 = none), the order tracks must be rendered in, which tracks buses listen to
+        std::vector<std::vector<int>> tkey, bkey; std::vector<int> mkey; std::vector<int> level; int maxLevel = 0; std::vector<char> keep;
     };
     using FxMap = std::unordered_map<int64_t, std::pair<FxType, std::shared_ptr<Fx>>>;
     using InstMap = std::unordered_map<int, std::pair<InstType, std::shared_ptr<Inst>>>;
@@ -414,14 +434,21 @@ private:
         return out;
     }
     // note and render dispatch: a track plays its built-in instrument when it has one, otherwise Cosmix
-    static void trkOn (const Plan& P, size_t i, int pitch, float vel) { if (P.inst[i]) P.inst[i]->noteOn (pitch, vel, P.proj.tracks[i].inst); else P.rt[i]->synth->noteOn (pitch, vel, P.proj.tracks[i].synth); }
+    static void trkOn (const Plan& P, size_t i, int pitch, float vel, int64_t len = 0) { if (P.inst[i]) P.inst[i]->noteOnLen (pitch, vel, P.proj.tracks[i].inst, len); else P.rt[i]->synth->noteOn (pitch, vel, P.proj.tracks[i].synth); }
     static void trkOff (const Plan& P, size_t i, int pitch) { if (P.inst[i]) P.inst[i]->noteOff (pitch); else P.rt[i]->synth->noteOff (pitch); }
     static void trkAllOff (const Plan& P, size_t i) { if (P.inst[i]) P.inst[i]->allOff(); else P.rt[i]->synth->allOff(); }
     static void allOffAll (const Plan& P) { for (size_t i = 0; i < P.rt.size(); ++i) trkAllOff (P, i); }
     static void trkRender (const Plan& P, size_t i, float* l, float* r, int n) { if (P.inst[i]) P.inst[i]->render (l, r, n, P.proj.tracks[i].inst); else P.rt[i]->synth->render (l, r, n, P.proj.tracks[i].synth); }
-    static void runChain (const FxChain& c, const std::vector<FxSpec>& specs, float* l, float* r, int n)
+    // runs the inserts; keys (optional) holds, per insert, the track that keys it. Tracks are read from the segment buffers, buses and master from the kept block copy.
+    static void runChain (const FxChain& c, const std::vector<FxSpec>& specs, float* l, float* r, int n, const Plan* P = nullptr, const std::vector<int>* keys = nullptr, bool block = false)
     {
-        for (size_t k = 0; k < c.size() && k < specs.size(); ++k) if (c[k] && specs[k].on) c[k]->process (l, r, n, specs[k]);
+        for (size_t k = 0; k < c.size() && k < specs.size(); ++k)
+        {
+            if (! c[k] || ! specs[k].on) continue;
+            const int kj = (P != nullptr && keys != nullptr && k < keys->size()) ? (*keys)[k] : -1;
+            if (kj >= 0) { const TrackRt& kt = *P->rt[(size_t) kj]; c[k]->processKey (l, r, block ? kt.kl.data() : kt.sl.data(), block ? kt.kr.data() : kt.sr_.data(), n, specs[k]); }
+            else c[k]->process (l, r, n, specs[k]);
+        }
     }
     struct LiveEv { int track; int pitch; float vel; bool on; };
     static constexpr unsigned kLive = 256;
@@ -447,27 +474,39 @@ private:
                 {
                     const int at = (int) (it->sample - p0);
                     if (at > c) { trkRender (P, (size_t) ti, tl + c, tr + c, at - c); c = at; }
-                    if (it->on) trkOn (P, (size_t) ti, it->pitch, it->vel); else trkOff (P, (size_t) ti, it->pitch);
+                    if (it->on) trkOn (P, (size_t) ti, it->pitch, it->vel, it->len); else trkOff (P, (size_t) ti, it->pitch);
                 }
             }
             if (seg > c) trkRender (P, (size_t) ti, tl + c, tr + c, seg - c);
-            runChain (P.tfx[(size_t) ti], t.fx, tl, tr, seg);
+            runChain (P.tfx[(size_t) ti], t.fx, tl, tr, seg, &P, &P.tkey[(size_t) ti]);
         };
-        if (workers.size() > 0 && nt >= 3)
+        // tracks that listen to another track (sidechain) wait for it: level 0 first, then 1, ...; the common case is one level
+        auto runSet = [&] (const int* ids, int cnt)
         {
-            // heaviest tracks first (measured last time), so no core is left holding one big track at the end
-            auto task = [&] (int k)
+            if (workers.size() > 0 && cnt >= 3)
             {
-                const int ti = order[k];
-                const auto t0 = std::chrono::steady_clock::now();
-                renderTrack (ti);
-                const float us = (float) std::chrono::duration_cast<std::chrono::microseconds> (std::chrono::steady_clock::now() - t0).count();
-                cost[ti] += (us - cost[ti]) * 0.1f;
-            };
-            workers.run (nt, task);
-            if ((++segCount & 63u) == 0) std::sort (order, order + nt, [this] (int a, int b) { return cost[a] > cost[b]; });
-        }
-        else for (int ti = 0; ti < nt; ++ti) renderTrack (ti);
+                // heaviest tracks first (measured last time), so no core is left holding one big track at the end
+                auto task = [&] (int k)
+                {
+                    const int ti = ids[k];
+                    const auto t0 = std::chrono::steady_clock::now();
+                    renderTrack (ti);
+                    const float us = (float) std::chrono::duration_cast<std::chrono::microseconds> (std::chrono::steady_clock::now() - t0).count();
+                    cost[ti] += (us - cost[ti]) * 0.1f;
+                };
+                workers.run (cnt, task);
+            }
+            else for (int k = 0; k < cnt; ++k) renderTrack (ids[k]);
+        };
+        if (P.maxLevel == 0) runSet (order, nt);
+        else
+            for (int lvl = 0; lvl <= P.maxLevel; ++lvl)
+            {
+                int ids[kMaxTracks]; int cnt = 0;
+                for (int k = 0; k < nt; ++k) if (P.level[(size_t) order[k]] == lvl) ids[cnt++] = order[k];
+                runSet (ids, cnt);
+            }
+        if (workers.size() > 0 && nt >= 3 && (++segCount & 63u) == 0) std::sort (order, order + nt, [this] (int a, int b) { return cost[a] > cost[b]; });
 
         // 2. fader, pan, sends and meters, in track order (the sum is always added up in the same order)
         for (int ti = 0; ti < nt; ++ti)
@@ -482,6 +521,7 @@ private:
             auto& s = sm[ti];
             if (! s.init) { s.gl = tgl; s.gr = tgr; s.init = true; }
             float pk = 0;
+            if (P.keep[(size_t) ti]) for (int i = 0; i < seg; ++i) { rt.kl[(size_t) (off + i)] = tl[i]; rt.kr[(size_t) (off + i)] = tr[i]; }
             for (int i = 0; i < seg; ++i)
             {
                 s.gl += (tgl - s.gl) * smoothCoef; s.gr += (tgr - s.gr) * smoothCoef;

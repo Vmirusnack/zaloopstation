@@ -7,7 +7,7 @@
 
 namespace le
 {
-enum class InstType { None, Kick, Drums, Hard, Synth, Bass, Pad, Keys };
+enum class InstType { None, Kick, Drums, Hard, Synth, Bass, Pad, Keys, Sfx };
 
 inline const std::vector<PDef>& instDefs (InstType t)
 {
@@ -17,17 +17,18 @@ inline const std::vector<PDef>& instDefs (InstType t)
         hard { { "wave", 0 }, { "uni", 3 }, { "det", 14 }, { "wid", 0.6f }, { "sub", 0 }, { "fm", 0 }, { "fmr", 2 }, { "ftype", 0 }, { "cut", 0.7f }, { "res", 1.5f }, { "fenv", 1 }, { "fdec", 200 },
                { "dive", 0 }, { "divet", 80 }, { "vib", 0 }, { "vrate", 5.5f }, { "drive", 0.3f }, { "clip", 0.2f }, { "mode", 0 }, { "atk", 4 }, { "dec", 250 }, { "sus", 0.8f }, { "rel", 0.2f } };
     // the four basic instruments of the page share three parameters: waveform, cutoff (0-1) and release (seconds)
+    static const std::vector<PDef> sfx { { "kind", 0 }, { "tone", 0.35f }, { "res", 2.5f }, { "lvl", 0.8f } };
     static const std::vector<PDef> basic { { "wave", 0 }, { "cutoff", 0.5f }, { "rel", 0.25f } };
     switch (t) { case InstType::Kick: return kick; case InstType::Drums: return drums; case InstType::Hard: return hard;
-                 case InstType::Synth: case InstType::Bass: case InstType::Pad: case InstType::Keys: return basic; default: return none; }
+                 case InstType::Synth: case InstType::Bass: case InstType::Pad: case InstType::Keys: return basic; case InstType::Sfx: return sfx; default: return none; }
 }
 inline InstType instTypeFromName (const std::string& n)
 {
     return n == "kick" ? InstType::Kick : n == "drums" ? InstType::Drums : n == "hard" ? InstType::Hard
-         : n == "synth" ? InstType::Synth : n == "bass" ? InstType::Bass : n == "pad" ? InstType::Pad : n == "keys" ? InstType::Keys : InstType::None;
+         : n == "synth" ? InstType::Synth : n == "bass" ? InstType::Bass : n == "pad" ? InstType::Pad : n == "keys" ? InstType::Keys : n == "sfx" ? InstType::Sfx : InstType::None;
 }
 
-inline const std::vector<std::string>& instSupported() { static const std::vector<std::string> n { "kick", "drums", "hard", "synth", "bass", "pad", "keys" }; return n; }
+inline const std::vector<std::string>& instSupported() { static const std::vector<std::string> n { "kick", "drums", "hard", "synth", "bass", "pad", "keys", "sfx" }; return n; }
 
 struct InstSpec
 {
@@ -42,6 +43,7 @@ struct InstSpec
         else if (key == "wave") x = s == "square" ? 1.0f : s == "triangle" ? 2.0f : s == "sine" ? 3.0f : 0.0f;
         else if (key == "ftype") x = s == "highpass" ? 1.0f : s == "bandpass" ? 2.0f : 0.0f;
         else if (key == "kit") x = s == "hard" ? 1.0f : 0.0f;
+        else if (key == "kind") x = s == "down" ? 1.0f : s == "sweep" ? 2.0f : s == "impact" ? 3.0f : 0.0f;
         else return false;
         return setNum (key, x);
     }
@@ -129,6 +131,7 @@ public:
     virtual ~Inst() = default;
     virtual void prepare (double sampleRate) { sr = sampleRate; }
     virtual void noteOn (int pitch, float vel, const InstSpec& p) = 0;
+    virtual void noteOnLen (int pitch, float vel, const InstSpec& p, int64_t lenSamples) { (void) lenSamples; noteOn (pitch, vel, p); }   // lenSamples: length of the note when known (0 for live notes)
     virtual void noteOff (int pitch) = 0;
     virtual void allOff() = 0;
     virtual void render (float* L, float* R, int n, const InstSpec& p) = 0;     // overwrites L and R
@@ -464,11 +467,70 @@ private:
     InstType mode; Voice vs[kVoices];
 };
 
+// ---- FX Riser / Impact (same graph as sfxVoice() in the page): riser, downlifter and noise sweep are a noise band-pass sweep plus a saw glide over the note length; impact is a pitch-dropping sine and a closing noise thump ----
+class SfxInst : public Inst
+{
+public:
+    void noteOn (int pitch, float vel, const InstSpec& p) override { noteOnLen (pitch, vel, p, 0); }
+    void noteOnLen (int pitch, float vel, const InstSpec& p, int64_t len) override
+    {
+        Voice* v = nullptr; for (auto& x : vs) if (! x.on) { v = &x; break; }
+        if (! v) { v = &vs[0]; for (auto& x : vs) if (x.t > v->t) v = &x; }
+        *v = Voice(); v->on = true; v->kind = (int) p.v[0]; v->tone = p.v[1]; v->res = std::max (0.05, (double) p.v[2]);
+        v->v = std::pow (std::max (0.0f, vel), 1.3f) * p.v[3]; v->f0 = mtofD (pitch); v->seed = 0x9E3779B9u * (uint32_t) (++counter) + 12345u;
+        v->d = std::max (0.15, len > 0 ? (double) len / sr : 1.5);      // live notes: the page plans the sweep only at note-off, here they sweep for 1.5 s
+        v->tsPh = 0;
+    }
+    void noteOff (int) override {}
+    void allOff() override { for (auto& x : vs) x.on = false; }
+    void render (float* L, float* R, int n, const InstSpec&) override
+    {
+        std::memset (L, 0, sizeof (float) * (size_t) n);
+        for (auto& v : vs) if (v.on) voiceRender (v, L, n);
+        std::memcpy (R, L, sizeof (float) * (size_t) n);
+    }
+private:
+    struct Voice { bool on = false; int kind = 0, cnt = 0; double tone = 0.35, res = 2.5, v = 0.5, f0 = 440, d = 1.5, t = 0, tsPh = 0, sinPh = 0; uint32_t seed = 1; Biquad flt; };
+    static double expRamp (double a, double b, double x) { return a * std::pow (b / a, std::min (1.0, std::max (0.0, x))); }
+    double noise (Voice& v) { v.seed ^= v.seed << 13; v.seed ^= v.seed >> 17; v.seed ^= v.seed << 5; return (double) v.seed / 2147483648.0 - 1.0; }
+    void voiceRender (Voice& v, float* out, int n)
+    {
+        const double dt = 1.0 / sr;
+        for (int s = 0; s < n; ++s)
+        {
+            const double t = v.t; double y;
+            if (v.kind == 3)
+            {   // impact: 110 -> 30 Hz sine over 0.6 s, gain v -> .001 over 2.2 s; noise through a low-pass 2500 -> 90 Hz over 1.2 s, gain v*.8 -> .001 over 1.4 s, noise lasts 1.5 s
+                if ((v.cnt++ & 15) == 0) v.flt.set (Biquad::LP, sr, expRamp (2500, 90, t / 1.2), qLpWeb (1.0));
+                v.sinPh += expRamp (110, 30, t / 0.6) * dt; v.sinPh -= std::floor (v.sinPh);
+                y = std::sin (2 * kPiD * v.sinPh) * v.v * expRamp (1.0, 0.001 / std::max (1e-9, v.v), t / 2.2) ;
+                if (t < 1.5) y += v.flt.run (0, noise (v)) * v.v * 0.8 * expRamp (1.0, 0.001 / std::max (1e-9, v.v * 0.8), t / 1.4);
+                if (t > 2.3) { v.on = false; break; }
+            }
+            else
+            {
+                const bool up = v.kind != 1; const double x = t / v.d;
+                if ((v.cnt++ & 15) == 0) v.flt.set (Biquad::BP, sr, up ? expRamp (250, 9000, x) : expRamp (9000, 250, x), v.res);
+                const double f = up ? expRamp (v.f0, v.f0 * 4, x) : expRamp (v.f0 * 4, v.f0, x);
+                v.tsPh += f * dt; v.tsPh -= std::floor (v.tsPh);
+                double e;
+                if (t < v.d - 0.01) e = up ? expRamp (0.02, v.v, t / std::max (1e-4, v.d - 0.01)) : expRamp (v.v, 0.02, t / std::max (1e-4, v.d - 0.01));
+                else if (t < v.d + 0.02) { const double e0 = up ? v.v : 0.02; e = e0 * (1.0 - (t - (v.d - 0.01)) / 0.03); }
+                else e = 0;
+                y = (v.flt.run (0, noise (v)) * (1.0 - v.tone * 0.7) + oscWave (0, v.tsPh, std::min (0.45, f * dt)) * v.tone * 0.35) * e;
+                if (t > v.d + 0.05) { v.on = false; break; }
+            }
+            out[s] += (float) y; v.t += dt;
+        }
+    }
+    Voice vs[8]; uint32_t counter = 0;
+};
+
 inline std::shared_ptr<Inst> makeInst (InstType t, double sr)
 {
     std::shared_ptr<Inst> i;
     switch (t) { case InstType::Kick: i = std::make_shared<KickInst>(); break; case InstType::Drums: i = std::make_shared<DrumInst>(); break; case InstType::Hard: i = std::make_shared<HardInst>(); break;
-        case InstType::Synth: case InstType::Bass: case InstType::Pad: case InstType::Keys: i = std::make_shared<BasicInst> (t); break; default: return nullptr; }
+        case InstType::Synth: case InstType::Bass: case InstType::Pad: case InstType::Keys: i = std::make_shared<BasicInst> (t); break; case InstType::Sfx: i = std::make_shared<SfxInst>(); break; default: return nullptr; }
     i->prepare (sr);
     return i;
 }

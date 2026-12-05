@@ -9482,10 +9482,24 @@ EB.avail=()=>!!(window.loopEngine&&window.loopEngine.available);
 EB.useAll=(()=>{try{return localStorage.getItem('loopstudio.nativeall')!=='0'}catch(e){return true}})();   // desktop app: play every supported track in the native engine
 EB.frozen=new Set();   // while playing: the instrument tracks that were handed to the engine when play started (the rest stays in the page)
 EB.fxDefault=['eq','comp','delay','limiter','filter','reverb','chorus','phaser','trem','dist'];   // what an engine without a list in its hello can run
-EB.fxOk=t=>{const ok=new Set((EB.info&&EB.info.fx)||EB.fxDefault);return (t.fx||[]).every(f=>f.on===false||ok.has(f.type))};   // a track with an effect the engine lacks stays in the page, so nothing is lost
+EB.fxOk=t=>{const ok=new Set((EB.info&&EB.info.fx)||EB.fxDefault),sc=!!(EB.info&&EB.info.sc);
+  // a compressor with an external sidechain needs an engine that can listen to another track, and the key has to be a track (not a bus)
+  return (t.fx||[]).every(f=>f.on===false||(ok.has(f.type)&&(!(f.type==='comp'&&f.p&&f.p.sidechain)||(sc&&!f.p.scl&&S.tracks.some(y=>String(y.id)===String(f.p.sidechain))))))};   // a track with an effect the engine lacks stays in the page, so nothing is lost
 EB.instDefault=['kick','drums','hard'];   // what engines before the basic instruments could play (their hello has no "inst" list)
 EB.instKnown=ty=>new Set((EB.info&&EB.info.inst)||EB.instDefault).has(ty);
-EB.instOk=t=>(t.type==='drums'||t.type==='hard'||t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys'||(t.type==='kick'&&kickP(t).src!=='pack'))&&EB.instKnown(t.type)&&EB.fxOk(t);
+EB.baseOk=t=>(t.type==='drums'||t.type==='hard'||t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys'||t.type==='sfx'||(t.type==='kick'&&kickP(t).src!=='pack'))&&EB.instKnown(t.type)&&EB.fxOk(t);
+/* Tracks that a sidechain ties together (a compressor and the track it listens to, or that track and everything sent to a bus whose compressor listens to it) are
+   in the engine together or not at all: the key signal only exists on the side where the key track plays. */
+EB.scGroupOk=t=>{
+  const tr=S.tracks,links=[],isSc=f=>f.type==='comp'&&f.on!==false&&f.p&&f.p.sidechain,key=f=>tr.find(y=>String(y.id)===String(f.p.sidechain));
+  tr.forEach(x=>(x.fx||[]).forEach(f=>{if(isSc(f)){const k=key(f);if(k&&k!==x)links.push([x,k])}}));
+  [...S.buses,MASTER].forEach(b=>(b.fx||[]).forEach(f=>{if(isSc(f)){const k=key(f);if(k)(S.buses.includes(b)?tr.filter(x=>x.sends&&x.sends[b.id]>0):tr).forEach(x=>{if(x!==k)links.push([x,k])})}}));
+  if(!links.length)return true;
+  const seen=new Set([t]),q=[t];
+  while(q.length){const a=q.pop();links.forEach(([u,v])=>{if(u===a&&!seen.has(v)){seen.add(v);q.push(v)}if(v===a&&!seen.has(u)){seen.add(u);q.push(u)}})}
+  return [...seen].every(EB.baseOk);
+};
+EB.instOk=t=>EB.baseOk(t)&&EB.scGroupOk(t);
 EB.wants=t=>!t.frz&&(t.type==='ls'||(EB.useAll&&EB.avail()&&EB.instOk(t)));
 EB.offline=()=>typeof OfflineAudioContext!=='undefined'&&ac instanceof OfflineAudioContext;   // the export renders in the page, so it must never talk to the engine
 EB.native=t=>!EB.offline()&&(t.type==='ls'||(S.playing?EB.frozen.has(t.id):(EB.useAll&&EB.ready()&&EB.instOk(t))));
@@ -9495,12 +9509,13 @@ EB.has=()=>S.tracks.some(EB.wants);
 EB.instParams=t=>{
   if(t.type==='kick'){const k=kickP(t),o={};['punch','sweep','len','click','tail','tlen','tune','drive','clip','mode'].forEach(x=>o[x]=k[x]);return o}
   if(t.type==='hard')return Object.assign({},hardP(t));
+  if(t.type==='sfx')return Object.assign({},SFX_DEF,t.sx||{});
   if(t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys')return {wave:t.wave||'sawtooth',cutoff:t.cutoff==null?.5:t.cutoff,rel:t.rel==null?.25:t.rel};
   return {kit:t.kit||''};
 };
 EB.ready=()=>EB.avail()&&EB.on&&!!EB.info;
 EB.send=o=>{try{window.loopEngine.send(o)}catch(e){}};
-EB.fxList=a=>(a||[]).map(f=>({type:f.type,on:f.on!==false,p:f.p||{}}));
+EB.fxList=a=>(a||[]).map(f=>({type:f.type,on:f.on!==false,p:f.type==='hdist'?Object.assign({},f.p||{},{bpm:S.bpm}):(f.p||{})}));   // Harmonic Distortion needs the tempo for its synced LFO
 EB.sendMap=t=>{const o={};Object.entries(t.sends||{}).forEach(([k,v])=>{if(v>0)o[k]=v});return o};
 EB.build=()=>{
   const anySolo=S.tracks.some(t=>t.solo);
