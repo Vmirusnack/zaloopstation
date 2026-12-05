@@ -7,7 +7,7 @@
 
 namespace le
 {
-enum class InstType { None, Kick, Drums, Hard, Synth, Bass, Pad, Keys, Sfx };
+enum class InstType { None, Kick, Drums, Hard, Synth, Bass, Pad, Keys, Sfx, Wt };
 
 inline const std::vector<PDef>& instDefs (InstType t)
 {
@@ -18,22 +18,82 @@ inline const std::vector<PDef>& instDefs (InstType t)
                { "dive", 0 }, { "divet", 80 }, { "vib", 0 }, { "vrate", 5.5f }, { "drive", 0.3f }, { "clip", 0.2f }, { "mode", 0 }, { "atk", 4 }, { "dec", 250 }, { "sus", 0.8f }, { "rel", 0.2f } };
     // the four basic instruments of the page share three parameters: waveform, cutoff (0-1) and release (seconds)
     static const std::vector<PDef> sfx { { "kind", 0 }, { "tone", 0.35f }, { "res", 2.5f }, { "lvl", 0.8f } };
+    static const std::vector<PDef> wtd { { "drive", 0 }, { "clip", 0 }, { "mode", 0 } };   // the shaper after the synth; everything else is in InstSpec::wt
     static const std::vector<PDef> basic { { "wave", 0 }, { "cutoff", 0.5f }, { "rel", 0.25f } };
     switch (t) { case InstType::Kick: return kick; case InstType::Drums: return drums; case InstType::Hard: return hard;
-                 case InstType::Synth: case InstType::Bass: case InstType::Pad: case InstType::Keys: return basic; case InstType::Sfx: return sfx; default: return none; }
+                 case InstType::Synth: case InstType::Bass: case InstType::Pad: case InstType::Keys: return basic; case InstType::Sfx: return sfx; case InstType::Wt: return wtd; default: return none; }
 }
 inline InstType instTypeFromName (const std::string& n)
 {
     return n == "kick" ? InstType::Kick : n == "drums" ? InstType::Drums : n == "hard" ? InstType::Hard
-         : n == "synth" ? InstType::Synth : n == "bass" ? InstType::Bass : n == "pad" ? InstType::Pad : n == "keys" ? InstType::Keys : n == "sfx" ? InstType::Sfx : InstType::None;
+         : n == "synth" ? InstType::Synth : n == "bass" ? InstType::Bass : n == "pad" ? InstType::Pad : n == "keys" ? InstType::Keys : n == "sfx" ? InstType::Sfx : n == "wt" ? InstType::Wt : InstType::None;
 }
 
-inline const std::vector<std::string>& instSupported() { static const std::vector<std::string> n { "kick", "drums", "hard", "synth", "bass", "pad", "keys", "sfx" }; return n; }
+inline const std::vector<std::string>& instSupported() { static const std::vector<std::string> n { "kick", "drums", "hard", "synth", "bass", "pad", "keys", "sfx", "wt" }; return n; }
+
+
+// ---- Wavetable synth data: the patch and the mip-mapped tables (same layout as the page's ls-wt worklet) ----
+struct WtOsc { int on = 0; double pos = 0, tr = 0, lvl = 0.8, pan = 0; int uni = 1; double det = 0.25, bl = 0.75, wid = 0.7, ph = 0, rnd = 1; int wm = 0; double wa = 0; };
+struct WtCfg
+{
+    WtOsc a, b; double subLvl = 0; int subSh = 0; double subOct = -1, nz = 0;
+    int fty = 2; double fcut = 1000, fres = 0.12, fdrv = 0, fkt = 0;
+    double e[3][5] { { 0.003, 0, 0.4, 0.7, 0.2 }, { 0.001, 0, 0.25, 0, 0.2 }, { 0.001, 0, 0.25, 0, 0.2 } };
+    double l[3][4] { { 0, 2, 0, 4 }, { 1, 0.5, 0, 4 }, { 4, 4, 1, 0.5 } };          // shape, rate, sync, beats
+    int ms[8] {}, md[8] {}; double ma[8] {};                                         // modulation matrix: source, destination, amount
+    double bpm = 120, root = 48, gain = 1.9, gl = 0, acc = 0; int vox = 8, fix = 0;
+};
+struct WtTable
+{
+    static constexpr int NLV = 10, TS = 2049;
+    int fr = 0; std::vector<float> mips[NLV];
+    static void fft (double* re, double* im, int n, bool inv)
+    {
+        for (int i = 1, j = 0; i < n; ++i) { int bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { std::swap (re[i], re[j]); std::swap (im[i], im[j]); } }
+        thread_local static std::vector<double> twc, tws; if ((int) twc.size() != n / 2) { twc.assign ((size_t) n / 2, 0); tws.assign ((size_t) n / 2, 0); for (int k = 0; k < n / 2; ++k) { twc[(size_t) k] = std::cos (2 * 3.14159265358979323846 * k / n); tws[(size_t) k] = std::sin (2 * 3.14159265358979323846 * k / n); } }
+        const double sg = inv ? 1 : -1;
+        for (int len = 2; len <= n; len <<= 1)
+        {
+            const int h = len >> 1, st = n / len;
+            for (int i = 0; i < n; i += len)
+                for (int k = 0, j = i; k < h; ++k, ++j)
+                {
+                    const double wr = twc[(size_t) (k * st)], wi = sg * tws[(size_t) (k * st)], xr = re[j + h] * wr - im[j + h] * wi, xi = re[j + h] * wi + im[j + h] * wr;
+                    re[j + h] = re[j] - xr; im[j + h] = im[j] - xi; re[j] += xr; im[j] += xi;
+                }
+        }
+        if (inv) for (int i = 0; i < n; ++i) { re[i] /= n; im[i] /= n; }
+    }
+    // data: fr frames of 2048 samples. One band-limited copy of every frame per octave (mip), built here (not on the audio thread).
+    static std::shared_ptr<WtTable> build (int frames, const float* data)
+    {
+        auto t = std::make_shared<WtTable>(); t->fr = frames;
+        for (int m = 0; m < NLV; ++m) t->mips[m].assign ((size_t) frames * TS + 2, 0.0f);
+        std::vector<double> re (2048), im (2048), r2 (2048), i2 (2048);
+        for (int f = 0; f < frames; ++f)
+        {
+            for (int i = 0; i < 2048; ++i) { re[(size_t) i] = data[(size_t) f * 2048 + (size_t) i]; im[(size_t) i] = 0; }
+            fft (re.data(), im.data(), 2048, false); re[0] = 0; im[0] = 0;
+            for (int m = 0; m < NLV; ++m)
+            {
+                const int H = 1024 >> m;
+                for (int k = 0; k < 2048; ++k) { const int kk = k <= 1024 ? k : 2048 - k; if (kk <= H) { r2[(size_t) k] = re[(size_t) k]; i2[(size_t) k] = im[(size_t) k]; } else { r2[(size_t) k] = 0; i2[(size_t) k] = 0; } }
+                fft (r2.data(), i2.data(), 2048, true);
+                float* mm = t->mips[m].data() + (size_t) f * TS;
+                for (int i = 0; i < 2048; ++i) mm[i] = (float) r2[(size_t) i];
+                mm[2048] = (float) r2[0];
+            }
+        }
+        return t;
+    }
+};
 
 struct InstSpec
 {
     InstType type = InstType::None;
     std::array<float, 32> v {};
+    std::shared_ptr<const WtCfg> wt;                 // Wavetable synth: the whole patch (parsed once when the project arrives)
+    std::shared_ptr<const WtTable> tab[2];           // Wavetable synth: the two oscillator tables
     void init (InstType t) { type = t; v.fill (0.0f); const auto& d = instDefs (t); for (size_t i = 0; i < d.size() && i < v.size(); ++i) v[i] = d[i].def; }
     bool setNum (const std::string& key, double x) { const auto& d = instDefs (type); for (size_t i = 0; i < d.size(); ++i) if (key == d[i].k) { v[i] = (float) x; return true; } return false; }
     bool setStr (const std::string& key, const std::string& s)
@@ -526,11 +586,213 @@ private:
     Voice vs[8]; uint32_t counter = 0;
 };
 
+// ---- Wavetable synth (same maths as the page's ls-wt worklet): two wavetable oscillators with unison and warp, sub, noise, filter, 3 envelopes, 3 LFOs, 8-slot modulation matrix ----
+class WtInst : public Inst
+{
+public:
+    WtInst() { for (auto& v : vs) v = Voice(); }
+    void noteOn (int pitch, float vel, const InstSpec& sp) override
+    {
+        if (! sp.wt) return;
+        const WtCfg& C = *sp.wt; const int vox = std::max (1, std::min (16, C.vox));
+        const double velD = vel;
+        if (vox == 1 && C.gl > 0)
+        {   // slide: a note that starts while another is still held glides to the new pitch without retriggering
+            for (auto& x : vs) if (x.on && ! x.kill && ! x.rel) { x.id = pitch; x.p = pitch; x.vel = velD; x.ser = ++serial; x.acc = (C.acc > 0 && velD >= 0.85) ? 1 : 0; return; }
+        }
+        int act = 0; for (auto& v : vs) if (v.on && ! v.kill) ++act;
+        while (act >= vox)
+        {
+            Voice* o = nullptr; for (auto& v : vs) if (v.on && ! v.kill && (! o || v.ser < o->ser)) o = &v;
+            if (! o) break;
+            o->kill = true; --act;
+        }
+        Voice* v = nullptr; for (auto& x : vs) if (! x.on) { v = &x; break; }
+        if (! v) { double lo = 1e9; for (auto& x : vs) if (x.el[0] < lo) { lo = x.el[0]; v = &x; } }
+        v->on = true; v->id = pitch; v->ser = ++serial; v->p = pitch; v->pc = pitch; v->acc = (C.acc > 0 && velD >= 0.85) ? 1 : 0; v->vel = velD; v->rel = false; v->kill = false; v->bpm = C.bpm > 0 ? C.bpm : 120; v->rnd = rnd(); v->g = 0;
+        for (int k = 0; k < 3; ++k) { v->es[k] = 0; v->el[k] = 0; v->et[k] = 0; v->lf[k] = 0; v->lh[k] = rnd(); }
+        for (int i = 0; i < 16; ++i) { v->pa[i] = std::fmod (C.a.ph + C.a.rnd * (rnd() * 0.5 + 0.5), 1.0); v->pb[i] = std::fmod (C.b.ph + C.b.rnd * (rnd() * 0.5 + 0.5), 1.0); }
+        v->ps = 0; for (double& x : v->fs) x = 0;
+    }
+    void noteOff (int pitch) override { for (auto& v : vs) if (v.on && v.id == pitch && ! v.kill) v.rel = true; }
+    void allOff() override { for (auto& v : vs) if (v.on) v.kill = true; }
+    void render (float* L, float* R, int n, const InstSpec& sp) override
+    {
+        std::memset (L, 0, sizeof (float) * (size_t) n); std::memset (R, 0, sizeof (float) * (size_t) n);
+        if (! sp.wt) return;
+        for (int i = 0; i < n;)
+        {
+            const int c = std::min (16, n - i);
+            for (auto& v : vs) if (v.on) voiceBlock (v, c, L, R, i, sp);
+            i += c;
+        }
+        shaper.setCurve (sp.v[0], sp.v[1], (int) sp.v[2]);
+        shaper.process (L, n, 0); shaper.process (R, n, 1);
+        for (int i = 0; i < n; ++i) { L[i] *= 0.5f; R[i] *= 0.5f; }     // the page's output gain after the shaper
+    }
+private:
+    struct Voice
+    {
+        bool on = false, rel = false, kill = false; int id = 0, acc = 0; uint64_t ser = 0; double p = 60, pc = 60, vel = 1, rnd = 0, bpm = 120, g = 0, ps = 0;
+        int es[3] {}; double el[3] {}, et[3] {}, lf[3] {}, lh[3] {}, pa[16] {}, pb[16] {}, fs[12] {};
+    };
+    static double sat (double x) { x = x < -3 ? -3 : x > 3 ? 3 : x; return x * (27 + x * x) / (27 + 9 * x * x); }
+    static double clampf (double x, double a, double b) { return x < a ? a : x > b ? b : x; }
+    double rnd() { uint32_t x = ns; x ^= x << 13; x ^= x >> 17; x ^= x << 5; ns = x; return (double) ns / 2147483648.0 - 1; }
+    void envStep (Voice& v, int k, const double* E, double dt)
+    {
+        int st = v.es[k]; double lv = v.el[k], t = v.et[k];
+        if (v.rel && st < 4) { st = 4; t = 0; }
+        switch (st)
+        {
+            case 0: if (E[0] <= 0.0005) { lv = 1; st = 1; t = 0; } else { lv += dt / E[0]; if (lv >= 1) { lv = 1; st = 1; t = 0; } } break;
+            case 1: t += dt; if (t >= E[1]) { st = 2; t = 0; } break;
+            case 2: { const double s = E[3]; lv = s + (lv - s) * std::exp (-5 * dt / std::max (0.001, E[2])); if (std::fabs (lv - s) < 0.0005) { lv = s; st = 3; } } break;
+            case 3: lv = E[3]; break;
+            default: lv *= std::exp (-5 * dt / std::max (0.002, E[4]));
+        }
+        v.es[k] = st; v.el[k] = lv; v.et[k] = t;
+    }
+    void renderOsc (const WtOsc& O, const WtTable* tab, double* phs, double note, double posM, double pitM, double warM, double lvlM, double detM, int n)
+    {
+        if (! O.on || tab == nullptr) return;
+        static const double FMR[4] { 1, 2, 3, 5 };
+        const double srd = sr;
+        const int nU = std::max (1, std::min (16, O.uni));
+        const double pos = clampf (O.pos + posM, 0, 1), wa = clampf (O.wa + warM, 0, 1), lvl = std::max (0.0, O.lvl + lvlM);
+        if (lvl < 0.0001) return;
+        const double semis = note + O.tr + (pitM + md[5]) * 48, base = 440 * std::pow (2.0, (semis - 69) / 12);
+        const double detc = 100 * std::pow (clampf (O.det + detM, 0, 1), 1.5); const int wm = O.wm;
+        const int fr = tab->fr; double fp = pos * (fr - 1); int i0 = (int) std::floor (fp), i1 = std::min (i0 + 1, fr - 1); double ff = fp - i0;
+        if (i0 >= fr - 1) { i0 = fr - 1; i1 = fr - 1; ff = 0; }
+        double wmul = 1;
+        if (wm == 1 || wm == 2) wmul = 1 + 3 * wa; else if (wm == 3) wmul = 1 + 7 * wa; else if (wm == 4) wmul = 1 / (0.5 - 0.4 * wa); else if (wm == 5) wmul = 1 + wa; else if (wm >= 6 && wm <= 9) wmul = 1 + wa * FMR[wm - 6] * 1.5;
+        const double sq = wm == 4 ? 0.5 - 0.4 * wa : 0.5, fmr = wm >= 6 && wm <= 9 ? FMR[wm - 6] : 1, fma = wa * 0.5, q = 2 + (1 - wa) * 62, expo = 1 + 3 * wa, sync = 1 + 7 * wa;
+        double ss = 0;
+        for (int j = 0; j < nU; ++j) { const double x = nU > 1 ? (double) j / (nU - 1) * 2 - 1 : 0, w = 1 + (O.bl - 1) * std::fabs (x); wj[j] = w; ss += w * w; }
+        const double norm = lvl / std::sqrt (ss); const int o0 = i0 * WtTable::TS, o1 = i1 * WtTable::TS;
+        for (int j = 0; j < nU; ++j)
+        {
+            const double x = nU > 1 ? (double) j / (nU - 1) * 2 - 1 : 0, cents = x * detc;
+            double inc = base * std::pow (2.0, cents / 1200) / srd; if (inc > 0.45) inc = 0.45;
+            const double ie = inc * wmul; int m = 0, h = 1024; const double lim = 0.5 / ie; while (h > lim && m < 9) { h >>= 1; ++m; }
+            const float* T = tab->mips[m].data();
+            const double pn = std::max (-1.0, std::min (1.0, x * (j & 1 ? -1 : 1) * O.wid + O.pan)), ang = (pn + 1) * 0.7853981633974483, gl = std::cos (ang) * wj[j] * norm, gr = std::sin (ang) * wj[j] * norm;
+            double ph = phs[j];
+            for (int s = 0; s < n; ++s)
+            {
+                ph += inc; if (ph >= 1) ph -= 1;
+                double x2 = ph;
+                switch (wm)
+                {
+                    case 1: x2 = std::pow (ph, expo); break;
+                    case 2: x2 = 1 - std::pow (1 - ph, expo); break;
+                    case 3: x2 = ph * sync; x2 -= std::floor (x2); break;
+                    case 4: x2 = ph < sq ? ph / sq * 0.5 : 0.5 + (ph - sq) / (1 - sq) * 0.5; break;
+                    case 5: x2 = ph + wa * ((ph < 0.5 ? 2 * ph : 2 - 2 * ph) - ph); break;
+                    case 6: case 7: case 8: case 9: x2 = ph + fma * std::sin (6.283185307179586 * fmr * ph); x2 -= std::floor (x2); break;
+                    default: break;
+                }
+                if (x2 >= 1) x2 = 0.99999; else if (x2 < 0) x2 = 0;
+                const double idx = x2 * 2048; const int i = (int) idx; const double fq = idx - i, a0 = T[o0 + i];
+                double y = a0 + (T[o0 + i + 1] - a0) * fq;
+                if (ff > 0) { const double b0 = T[o1 + i]; y += (b0 + (T[o1 + i + 1] - b0) * fq - y) * ff; }
+                if (wm == 10 && wa > 0.001) y = std::round (y * q) / q;
+                mL[s] = (float) ((double) mL[s] + y * gl); mR[s] = (float) ((double) mR[s] + y * gr);
+            }
+            phs[j] = ph;
+        }
+    }
+    void voiceBlock (Voice& v, int n, float* L, float* R, int off, const InstSpec& sp)
+    {
+        const WtCfg& C = *sp.wt; const double srd = sr, dt = n / srd;
+        for (int k = 0; k < 3; ++k) envStep (v, k, C.e[k], dt);
+        if (C.gl > 0 && v.pc != v.p) { v.pc += (v.p - v.pc) * (1 - std::exp (-dt / std::max (0.003, C.gl * 0.35))); if (std::fabs (v.p - v.pc) < 0.002) v.pc = v.p; } else v.pc = v.p;
+        if (v.kill) v.el[0] *= std::exp (-dt / 0.003);
+        sv[0] = 0; sv[1] = v.el[1]; sv[2] = v.el[2];
+        for (int k = 0; k < 3; ++k)
+        {
+            const double* Lf = C.l[k]; const double rate = Lf[2] != 0 ? (v.bpm / 60) / Lf[3] : Lf[1]; double ph = v.lf[k] + rate * dt;
+            if (ph >= 1) { ph -= std::floor (ph); v.lh[k] = rnd(); }
+            v.lf[k] = ph; double y;
+            switch ((int) Lf[0]) { case 0: y = std::sin (6.283185307179586 * ph); break; case 1: y = ph < 0.25 ? 4 * ph : ph < 0.75 ? 2 - 4 * ph : 4 * ph - 4; break; case 2: y = 2 * ph - 1; break; case 3: y = ph < 0.5 ? 1 : -1; break; default: y = v.lh[k]; }
+            sv[3 + k] = y;
+        }
+        sv[6] = v.vel; sv[7] = clampf ((v.p - 60) / 36, -1, 1); sv[8] = v.rnd;
+        for (double& x : md) x = 0;
+        for (int i = 0; i < 8; ++i) if (C.ms[i] && C.md[i]) md[C.md[i]] += sv[C.ms[i]] * C.ma[i];
+        if (v.acc) { md[10] += C.acc * 0.12 * (0.4 + sv[1] * 0.6); md[11] += C.acc * 0.12; }
+        const double note = C.fix ? C.root : v.pc;
+        for (int s = 0; s < n; ++s) { mL[s] = 0; mR[s] = 0; }
+        renderOsc (C.a, sp.tab[0].get(), v.pa, note, md[1], md[3], md[6], md[8], md[12], n);
+        renderOsc (C.b, sp.tab[1].get(), v.pb, note, md[2], md[4], md[7], md[9], md[13], n);
+        const double sl = clampf (C.subLvl + md[14], 0, 1) * 0.7, nl = clampf (C.nz + md[15], 0, 1) * 0.5;
+        if (sl > 0.0005)
+        {
+            const double f = 440 * std::pow (2.0, (note + C.subOct * 12 + md[5] * 48 - 69) / 12), inc = std::min (0.45, f / srd); const int sh = C.subSh; double ph = v.ps;
+            for (int s = 0; s < n; ++s)
+            {
+                ph += inc; if (ph >= 1) ph -= 1;
+                const double y = sh == 0 ? std::sin (6.283185307179586 * ph) : sh == 1 ? (ph < 0.25 ? 4 * ph : ph < 0.75 ? 2 - 4 * ph : 4 * ph - 4) : (ph < 0.5 ? 0.8 : -0.8);
+                mL[s] = (float) ((double) mL[s] + y * sl); mR[s] = (float) ((double) mR[s] + y * sl);
+            }
+            v.ps = ph;
+        }
+        if (nl > 0.0005) for (int s = 0; s < n; ++s) { const double y = rnd() * nl; mL[s] = (float) ((double) mL[s] + y); mR[s] = (float) ((double) mR[s] + y); }
+        const int ty = C.fty; double* fs = v.fs;
+        if (ty >= 8)
+        {
+            const bool acid = ty == 9; const double cut = clampf (C.fcut * std::pow (2.0, md[10] * 7 + C.fkt * (note - 60) / 12), 20, std::min (18000.0, 0.45 * srd)), res = clampf (C.fres + md[11], 0, 1);
+            const double g = std::min (0.92, 1 - std::exp (-6.283185307179586 * cut / (2 * srd))), k = (acid ? 3.7 : 4.1) * res, dr = 1 + clampf (C.fdrv + md[17], 0, 1) * 6, mk = 1 + res * (acid ? 0.55 : 0.4);
+            for (int c = 0; c < 2; ++c)
+            {
+                float* buf = c ? mR : mL; const int o = c * 4; double s0 = fs[o], s1 = fs[o + 1], s2 = fs[o + 2], s3 = fs[o + 3], xp = fs[8 + c];
+                double t0 = sat (s0), t1 = sat (s1), t2 = sat (s2), t3 = sat (s3);
+                for (int s = 0; s < n; ++s)
+                {
+                    const double x = buf[s] * dr;
+                    for (int q = 0; q < 2; ++q)
+                    {
+                        const double xi = q ? x : (x + xp) * 0.5, u = sat ((acid ? xi * 1.1 : xi) - k * s3);
+                        s0 += g * (u - t0); t0 = sat (s0); s1 += g * (t0 - t1); t1 = sat (s1); s2 += g * (t1 - t2); t2 = sat (s2); s3 += g * (t2 - t3); t3 = sat (s3);
+                    }
+                    xp = x; buf[s] = (float) ((acid ? s2 + (s3 - s2) * 0.4 : s3) * mk);
+                }
+                fs[o] = std::fabs (s0) < 1e-15 ? 0 : s0; fs[o + 1] = std::fabs (s1) < 1e-15 ? 0 : s1; fs[o + 2] = std::fabs (s2) < 1e-15 ? 0 : s2; fs[o + 3] = std::fabs (s3) < 1e-15 ? 0 : s3; fs[8 + c] = xp;
+            }
+        }
+        else if (ty > 0)
+        {
+            const double cut = clampf (C.fcut * std::pow (2.0, md[10] * 7 + C.fkt * (note - 60) / 12), 20, std::min (20000.0, 0.45 * srd)), res = clampf (C.fres + md[11], 0, 1);
+            const bool two = ty == 2 || ty == 4 || ty == 6; const double Q = two ? 0.6 + res * res * 9 : 0.6 + res * res * 18, g = std::tan (3.14159265358979323846 * cut / srd), k = 1 / Q, a1 = 1 / (1 + g * (g + k)), a2 = g * a1, a3 = g * a2;
+            const double dr = 1 + clampf (C.fdrv + md[17], 0, 1) * 8, comp = 1 / (1 + 0.12 * (dr - 1)); const bool use = dr > 1.01; const int mode = ty <= 2 ? 0 : ty <= 4 ? 1 : ty <= 6 ? 2 : 3;
+            for (int c = 0; c < 2; ++c)
+            {
+                float* buf = c ? mR : mL; double a = fs[c * 2], b = fs[c * 2 + 1], a_ = fs[4 + c * 2], b_ = fs[5 + c * 2];
+                for (int s = 0; s < n; ++s)
+                {
+                    double x = buf[s]; if (use) x = sat (x * dr) * comp * 1.2;
+                    double v3 = x - b, v1 = a1 * a + a2 * v3, v2 = b + a2 * a + a3 * v3; a = 2 * v1 - a; b = 2 * v2 - b;
+                    double y = mode == 0 ? v2 : mode == 1 ? x - k * v1 - v2 : mode == 2 ? v1 * k : x - k * v1;
+                    if (two) { v3 = y - b_; v1 = a1 * a_ + a2 * v3; v2 = b_ + a2 * a_ + a3 * v3; a_ = 2 * v1 - a_; b_ = 2 * v2 - b_; y = mode == 0 ? v2 : mode == 1 ? y - k * v1 - v2 : mode == 2 ? v1 * k : y - k * v1; }
+                    buf[s] = (float) y;
+                }
+                fs[c * 2] = std::fabs (a) < 1e-15 ? 0 : a; fs[c * 2 + 1] = std::fabs (b) < 1e-15 ? 0 : b; fs[4 + c * 2] = std::fabs (a_) < 1e-15 ? 0 : a_; fs[5 + c * 2] = std::fabs (b_) < 1e-15 ? 0 : b_;
+            }
+        }
+        const double vg = std::pow (v.vel, 1.2) * C.gain * (1 + v.acc * C.acc * 0.4), g1 = v.el[0] * std::max (0.0, 1 + md[16]) * vg, g0 = v.g; v.g = g1;
+        for (int s = 0; s < n; ++s) { const double gg = g0 + (g1 - g0) * (s + 1) / n; L[off + s] = (float) ((double) L[off + s] + (double) mL[s] * gg); R[off + s] = (float) ((double) R[off + s] + (double) mR[s] * gg); }
+        const double* E1 = C.e[0];
+        if ((v.es[0] == 3 && E1[3] < 1e-4) || (v.es[0] == 4 && v.el[0] < 1e-4) || (v.kill && v.el[0] < 1e-4)) v.on = false;
+    }
+    Voice vs[16]; uint64_t serial = 0; uint32_t ns = 2463534242u; double md[20] {}, sv[9] {}, wj[16] {}; float mL[16] {}, mR[16] {}; Shaper shaper;
+};
+
 inline std::shared_ptr<Inst> makeInst (InstType t, double sr)
 {
     std::shared_ptr<Inst> i;
     switch (t) { case InstType::Kick: i = std::make_shared<KickInst>(); break; case InstType::Drums: i = std::make_shared<DrumInst>(); break; case InstType::Hard: i = std::make_shared<HardInst>(); break;
-        case InstType::Synth: case InstType::Bass: case InstType::Pad: case InstType::Keys: i = std::make_shared<BasicInst> (t); break; case InstType::Sfx: i = std::make_shared<SfxInst>(); break; default: return nullptr; }
+        case InstType::Synth: case InstType::Bass: case InstType::Pad: case InstType::Keys: i = std::make_shared<BasicInst> (t); break; case InstType::Sfx: i = std::make_shared<SfxInst>(); break; case InstType::Wt: i = std::make_shared<WtInst>(); break; default: return nullptr; }
     i->prepare (sr);
     return i;
 }

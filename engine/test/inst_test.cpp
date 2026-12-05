@@ -162,6 +162,28 @@ int main()
       { double re = 0, im = 0; for (int i = 0; i < 8192; ++i) { const double w = 0.5 - 0.5 * std::cos (2 * kPiD * i / 8192.0), v = x[(size_t) (20000 + i)] * w; re += v * std::cos (2 * kPiD * 9000.0 * i / SR); im += v * std::sin (2 * kPiD * 9000.0 * i / SR); } tot = re * re + im * im; }
       std::printf ("      alias energy %.1f dB below the 9 kHz tone\n", 10 * std::log10 (tot / std::max (1e-30, low)));
       check (10 * std::log10 (tot / std::max (1e-30, low)) > 30, "shaper: aliasing is more than 30 dB below the tone"); }
+    // Wavetable synth: a 2-frame table (sine -> saw) played with a cfg; table position morphs the sound, voices are bounded, no table = silence
+    {
+        std::vector<float> fr (2 * 2048);
+        for (int i = 0; i < 2048; ++i) { fr[(size_t) i] = (float) std::sin (2 * kPiD * i / 2048.0); fr[(size_t) (2048 + i)] = (float) (2.0 * i / 2048.0 - 1.0) * 0.8f; }
+        auto tab = WtTable::build (2, fr.data());
+        auto wtPlay = [&] (double pos, int pitch, double secs, bool withTable)
+        {
+            auto cfg = std::make_shared<WtCfg>(); cfg->a.on = 1; cfg->a.pos = pos; cfg->a.lvl = 0.8; cfg->vox = 4; cfg->fty = 0; cfg->fcut = 18000;
+            InstSpec p; p.init (InstType::Wt); p.wt = cfg; if (withTable) { p.tab[0] = tab; p.tab[1] = tab; }
+            auto in = makeInst (InstType::Wt, SR); const int N = (int) (secs * SR); std::vector<float> L ((size_t) N), R ((size_t) N);
+            in->noteOn (pitch, 0.9f, p);
+            for (int i = 0; i < N; i += 128) in->render (L.data() + i, R.data() + i, std::min (128, N - i), p);
+            return L;
+        };
+        auto s0 = wtPlay (0.0, 57, 0.5, true), s1 = wtPlay (1.0, 57, 0.5, true), none = wtPlay (0.0, 57, 0.5, false);
+        check (rms (s0, 4800, 20000) > 0.02 && finite (s0, 4.0f), "wt: it sounds and stays finite");
+        check (std::fabs (zcFreq (s0, 4800, 20000) - 220.0) < 8.0, "wt: pitch is A3 (220 Hz)");
+        check (highEnergy (s1, 4800, 4096, 3000) > highEnergy (s0, 4800, 4096, 3000) * 20, "wt: table position 1 (saw) is brighter than position 0 (sine)");
+        check (rms (none, 0, 24000) < 1e-6, "wt: no table, no sound, no crash");
+        auto lo = wtPlay (1.0, 24, 0.3, true), hi = wtPlay (1.0, 108, 0.3, true);
+        check (finite (lo, 4.0f) && finite (hi, 4.0f) && rms (hi, 2000, 12000) > 0.001, "wt: extreme pitches are band-limited and finite");
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

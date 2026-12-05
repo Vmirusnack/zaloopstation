@@ -87,6 +87,36 @@ int main()
             h.handle ("{\"cmd\":\"stop\"}");
         }
     }
+    // 7. Wavetable synth track from JSON, with its table sent as a wttable command
+    {
+        auto b64 = [] (const unsigned char* d, size_t n)
+        {
+            static const char* A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; std::string o;
+            for (size_t i = 0; i < n; i += 3) { unsigned v = (unsigned) d[i] << 16 | (i + 1 < n ? (unsigned) d[i + 1] << 8 : 0u) | (i + 2 < n ? d[i + 2] : 0u); o += A[v >> 18 & 63]; o += A[v >> 12 & 63]; o += i + 1 < n ? A[v >> 6 & 63] : '='; o += i + 2 < n ? A[v & 63] : '='; }
+            return o;
+        };
+        std::vector<float> fr (2048); for (int i = 0; i < 2048; ++i) fr[(size_t) i] = (float) (2.0 * i / 2048.0 - 1.0) * 0.8f;
+        const std::string data = b64 ((const unsigned char*) fr.data(), fr.size() * sizeof (float));
+        const std::string proj = "{\"cmd\":\"project\",\"project\":{\"bpm\":140,\"tracks\":[{\"id\":7,\"name\":\"wt\",\"gain\":1,\"pan\":0,\"inst\":{\"type\":\"wt\",\"p\":{\"drive\":0,\"clip\":0,\"mode\":\"tanh\",\"cfg\":{\"a\":{\"on\":1,\"pos\":0,\"lvl\":0.8},\"f\":{\"ty\":0,\"cut\":16000},\"vox\":4}}},\"clips\":[{\"start\":0,\"len\":8,\"notes\":[[57,0,2,0.9]]}],\"fx\":[]}],\"buses\":[],\"masterFx\":[]}}";
+        auto run = [&] (bool table, bool tableFirst)
+        {
+            le::Host h; h.renderer.prepare (48000, 512);
+            std::string rep;
+            if (tableFirst && table) rep = h.handle ("{\"cmd\":\"wttable\",\"track\":7,\"slot\":0,\"data\":\"" + data + "\"}");
+            h.handle (proj);
+            if (! tableFirst && table) rep = h.handle ("{\"cmd\":\"wttable\",\"track\":7,\"slot\":0,\"data\":\"" + data + "\"}");
+            if (table) CHECK (rep.find ("\"error\":\"\"") != std::string::npos, "wttable is accepted");
+            h.handle ("{\"cmd\":\"seek\",\"beats\":0}"); h.handle ("{\"cmd\":\"play\"}");
+            std::vector<float> L, R; render (h, 100, 256, L, R); return rms (L, 3000, 20000);
+        };
+        const double withTab = run (true, false), tabFirst = run (true, true), without = run (false, false);
+        CHECK (withTab > 0.02, "wt track plays once its table has arrived");
+        CHECK (tabFirst > 0.02, "wt track plays when the table came before the project");
+        CHECK (without < 1e-6, "wt track without a table is silent");
+        { le::Host h; h.renderer.prepare (48000, 512); h.handle (proj);
+          const auto e1 = h.handle ("{\"cmd\":\"wttable\",\"track\":7,\"slot\":5,\"data\":\"" + data + "\"}"), e2 = h.handle ("{\"cmd\":\"wttable\",\"track\":7,\"slot\":0,\"data\":\"!!!\"}");
+          CHECK (e1.find ("\"error\":\"bad") != std::string::npos && e2.find ("\"error\":\"bad") != std::string::npos, "wttable rejects a bad slot and bad data"); }
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

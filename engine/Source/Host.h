@@ -30,6 +30,32 @@ inline std::vector<FxSpec> fxListFromJson (const Json* v, std::vector<std::strin
     return out;
 }
 
+
+inline std::shared_ptr<const WtCfg> wtCfgFromJson (const Json& j)
+{
+    auto c = std::make_shared<WtCfg>();
+    auto osc = [] (const Json* o, WtOsc& w)
+    {
+        if (o == nullptr || ! o->isObj()) return;
+        w.on = (int) o->num ("on", 0); w.pos = o->num ("pos", 0); w.tr = o->num ("tr", 0); w.lvl = o->num ("lvl", 0.8); w.pan = o->num ("pan", 0); w.uni = (int) o->num ("uni", 1);
+        w.det = o->num ("det", 0.25); w.bl = o->num ("bl", 0.75); w.wid = o->num ("wid", 0.7); w.ph = o->num ("ph", 0); w.rnd = o->num ("rnd", 1); w.wm = (int) o->num ("wm", 0); w.wa = o->num ("wa", 0);
+    };
+    osc (j.get ("a"), c->a); osc (j.get ("b"), c->b);
+    if (const Json* s = j.get ("sub"); s != nullptr && s->isObj()) { c->subLvl = s->num ("lvl", 0); c->subSh = (int) s->num ("sh", 0); c->subOct = s->num ("oct", -1); }
+    c->nz = j.num ("nz", 0);
+    if (const Json* f = j.get ("f"); f != nullptr && f->isObj()) { c->fty = (int) f->num ("ty", 2); c->fcut = f->num ("cut", 1000); c->fres = f->num ("res", 0.12); c->fdrv = f->num ("drv", 0); c->fkt = f->num ("kt", 0); }
+    auto rows = [] (const Json* a, int nr, int nc, double* out)
+    {
+        if (a == nullptr || ! a->isArr()) return;
+        for (int r = 0; r < nr && r < (int) a->a.size(); ++r) if (a->a[(size_t) r].isArr()) for (int k = 0; k < nc && k < (int) a->a[(size_t) r].a.size(); ++k) out[r * nc + k] = a->a[(size_t) r].a[(size_t) k].num();
+    };
+    rows (j.get ("e"), 3, 5, &c->e[0][0]); rows (j.get ("l"), 3, 4, &c->l[0][0]);
+    if (const Json* m = j.get ("mod"); m != nullptr && m->isArr())
+        for (int i = 0; i < 8 && i < (int) m->a.size(); ++i) if (m->a[(size_t) i].isArr() && m->a[(size_t) i].a.size() >= 3) { c->ms[i] = (int) m->a[(size_t) i].a[0].num(); c->md[i] = std::max (0, std::min (19, (int) m->a[(size_t) i].a[1].num())); c->ma[i] = m->a[(size_t) i].a[2].num(); }
+    c->bpm = j.num ("bpm", 120); c->vox = (int) j.num ("vox", 8); c->fix = (int) j.num ("fix", 0); c->root = j.num ("root", 48); c->gain = j.num ("gain", 1.9); c->gl = j.num ("gl", 0); c->acc = j.num ("acc", 0);
+    return c;
+}
+
 inline Project projectFromJson (const Json& v, std::vector<std::string>& unsupported)
 {
     Project p;
@@ -61,6 +87,7 @@ inline Project projectFromJson (const Json& v, std::vector<std::string>& unsuppo
                 if (const Json* po = io->get ("p"); po != nullptr && po->isObj())
                     for (const auto& kv : po->o)
                     {
+                        if (kv.first == "cfg") { if (kv.second.isObj()) t.inst.wt = wtCfgFromJson (kv.second); continue; }
                         if (kv.second.isStr()) t.inst.setStr (kv.first, kv.second.s);
                         else if (kv.second.isBool() || kv.second.isNum()) t.inst.setNum (kv.first, kv.second.num());
                     }
@@ -168,6 +195,20 @@ public:
                 r.tableBank().setCustom (slot, ls::buildTableSet (fr.data(), (int) nf, m.str ("name", "User")));
             }
             return "{\"t\":\"wavetable\",\"slot\":" + std::to_string (slot) + ",\"error\":" + jsonQuote (err) + "}\n";
+        }
+        if (cmd == "wttable")
+        {
+            // Wavetable synth table: base64 of little-endian float32, frames of 2048 samples, for slot 0 or 1 of a track
+            std::vector<unsigned char> raw; std::string err; const int tid = (int) m.num ("track", 0), slot = (int) m.num ("slot", 0);
+            if (! base64Decode (m.str ("data"), raw)) err = "bad data";
+            const size_t nf = raw.size() / sizeof (float) / 2048;
+            if (err.empty() && (nf < 1 || nf > 256 || slot < 0 || slot > 1)) err = "bad size or slot";
+            if (err.empty())
+            {
+                std::vector<float> fr (nf * 2048); std::memcpy (fr.data(), raw.data(), fr.size() * sizeof (float));
+                r.setWtTable (tid, slot, WtTable::build ((int) nf, fr.data()));
+            }
+            return "{\"t\":\"wttable\",\"track\":" + std::to_string (tid) + ",\"slot\":" + std::to_string (slot) + ",\"error\":" + jsonQuote (err) + "}\n";
         }
         if (cmd == "devices") return "{\"t\":\"devices\",\"outputs\":[" + jsonQuote (dev.name) + "]}\n";
         if (cmd == "setDevice") return "{\"t\":\"setDevice\",\"error\":\"The phone chooses the output\"}\n";

@@ -229,6 +229,19 @@ public:
     void setProject (Project p)
     {
         std::lock_guard<std::mutex> lk (mtx);
+        lastProj = p; haveLast = true;
+        buildPlan (std::move (p));
+    }
+    // a Wavetable synth table (slot 0 or 1) for a track; the tables arrive after the project, so the plan is rebuilt with them
+    void setWtTable (int trackId, int slot, std::shared_ptr<const WtTable> tbl)
+    {
+        if (slot < 0 || slot > 1) return;
+        std::lock_guard<std::mutex> lk (mtx);
+        wtTabs[trackId][(size_t) slot] = std::move (tbl);
+        if (haveLast) buildPlan (Project (lastProj));
+    }
+    void buildPlan (Project p)       // mtx is held
+    {
         auto pl = std::make_unique<Plan>();
         pl->proj = std::move (p);
         pl->spb = 60.0 / std::max (20.0, pl->proj.bpm) * sr;
@@ -259,6 +272,7 @@ public:
             auto& rt = pool[t.id];
             if (! rt) { rt = std::make_unique<TrackRt>(); rt->synth = std::make_unique<ls::Synth> (tables); rt->synth->prepare (sr); rt->sl.assign ((size_t) blockMax, 0.0f); rt->sr_.assign ((size_t) blockMax, 0.0f); rt->kl.assign ((size_t) blockMax, 0.0f); rt->kr.assign ((size_t) blockMax, 0.0f); }
             pl->rt[(size_t) i] = rt.get();
+            if (t.inst.type == InstType::Wt) { auto wt = wtTabs.find (t.id); if (wt != wtTabs.end()) { pl->proj.tracks[(size_t) i].inst.tab[0] = wt->second[0]; pl->proj.tracks[(size_t) i].inst.tab[1] = wt->second[1]; } }
             pl->tfx[(size_t) i] = fxChain (t.fx, 1, t.id, nextFx);
             if (t.inst.type != InstType::None)
             {
@@ -540,6 +554,7 @@ private:
     std::unordered_map<int, std::unique_ptr<TrackRt>> pool;
     std::unordered_map<int, std::unique_ptr<BusRt>> busPool;
     FxMap fxPool; InstMap instPool;
+    Project lastProj; bool haveLast = false; std::unordered_map<int, std::array<std::shared_ptr<const WtTable>, 2>> wtTabs;
     std::vector<std::unique_ptr<Plan>> plans;
     std::atomic<const Plan*> plan { nullptr };
     const Plan* cur = nullptr;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.2 (2026-12-05)
+
+### Sound engine
+- **The Wavetable synth plays in the native engine** (desktop and Android): both oscillators with unison, the sub and noise, the filter, the three envelopes and three LFOs, the modulation matrix, glide and accent, and the drive/clip stage. It is a port of the page's worklet and matches it sample for sample. The page sends each wavetable to the engine once and again when it changes.
+- A Wavetable track whose own FX rack (the 8 slots inside the synth) has an active effect still stays in the page, with its full sound.
+
 ## 1.2.1 (2026-12-05)
 
 ### Sound engine

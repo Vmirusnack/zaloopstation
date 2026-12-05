@@ -9487,7 +9487,8 @@ EB.fxOk=t=>{const ok=new Set((EB.info&&EB.info.fx)||EB.fxDefault),sc=!!(EB.info&
   return (t.fx||[]).every(f=>f.on===false||(ok.has(f.type)&&(!(f.type==='comp'&&f.p&&f.p.sidechain)||(sc&&!f.p.scl&&S.tracks.some(y=>String(y.id)===String(f.p.sidechain))))))};   // a track with an effect the engine lacks stays in the page, so nothing is lost
 EB.instDefault=['kick','drums','hard'];   // what engines before the basic instruments could play (their hello has no "inst" list)
 EB.instKnown=ty=>new Set((EB.info&&EB.info.inst)||EB.instDefault).has(ty);
-EB.baseOk=t=>(t.type==='drums'||t.type==='hard'||t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys'||t.type==='sfx'||(t.type==='kick'&&kickP(t).src!=='pack'))&&EB.instKnown(t.type)&&EB.fxOk(t);
+EB.wtPlain=t=>typeof wfxList==='function'&&wfxList(t).every(sl=>!sl||!sl.ty||!sl.on);   // the synth's own FX rack (8 slots) is not in the engine yet: a Wavetable track with an active slot stays in the page
+EB.baseOk=t=>(t.type==='drums'||t.type==='hard'||t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys'||t.type==='sfx'||(t.type==='wt'&&EB.wtPlain(t))||(t.type==='kick'&&kickP(t).src!=='pack'))&&EB.instKnown(t.type)&&EB.fxOk(t);
 /* Tracks that a sidechain ties together (a compressor and the track it listens to, or that track and everything sent to a bus whose compressor listens to it) are
    in the engine together or not at all: the key signal only exists on the side where the key track plays. */
 EB.scGroupOk=t=>{
@@ -9510,6 +9511,7 @@ EB.instParams=t=>{
   if(t.type==='kick'){const k=kickP(t),o={};['punch','sweep','len','click','tail','tlen','tune','drive','clip','mode'].forEach(x=>o[x]=k[x]);return o}
   if(t.type==='hard')return Object.assign({},hardP(t));
   if(t.type==='sfx')return Object.assign({},SFX_DEF,t.sx||{});
+  if(t.type==='wt'){const w=WTP(t);return {cfg:wtCfg(t),drive:w.drive||0,clip:w.clip||0,mode:w.mode||'tanh'}}
   if(t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys')return {wave:t.wave||'sawtooth',cutoff:t.cutoff==null?.5:t.cutoff,rel:t.rel==null?.25:t.rel};
   return {kit:t.kit||''};
 };
@@ -9534,8 +9536,17 @@ EB.flush=force=>{
   if(!EB.ready())return;EB.dirty=false;
   const p=EB.build(),s=JSON.stringify(p);if(!force&&s===EB.last)return;EB.last=s;EB.send({cmd:'project',project:p});
 };
+EB.wtB64=a=>{const b=new Uint8Array(a.buffer,a.byteOffset,a.byteLength);let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(s)};
 EB.syncTables=()=>{
   if(!EB.ready())return;
+  // Wavetable synth tables (two per track) go to the engine once, and again when the table or its content changes
+  EB.wtSent=EB.wtSent||{};
+  S.tracks.forEach(t=>{if(t.type!=='wt'||!EB.inProject(t))return;
+    ['a','b'].forEach((k,slot)=>{
+      const o=WTP(t)[k],id=o&&o.tbl,c=id&&id[0]==='c'&&WTP(t).cust&&WTP(t).cust[+id.slice(1)],key=(id||'')+(c?':'+c.b64.length+':'+c.b64.slice(0,32):''),sk=t.id+':'+slot;
+      if(EB.wtSent[sk]===key)return;EB.wtSent[sk]=key;
+      try{const tb=wtTableOf(t,o);EB.send({cmd:'wttable',track:t.id,slot,data:EB.wtB64(tb.data instanceof Float32Array?tb.data:new Float32Array(tb.data))})}catch(e){}
+    })});
   for(let i=0;i<4;i++){const u=S.lsUser&&S.lsUser[i],key=u?u.b64.length+':'+u.b64.slice(0,48)+':'+u.name:'';
     if(EB.tbSent[i]===key)continue;EB.tbSent[i]=key;if(u)EB.send({cmd:'wavetable',slot:i,name:u.name,data:u.b64})}
 };
@@ -9547,7 +9558,7 @@ EB.start=async()=>{
 };
 EB.msg=m=>{
   if(!m)return;
-  if(m.t==='hello'){const first=!EB.info;EB.info=m;EB.on=true;EB.err='';EB.last='';EB.tbSent=['','','',''];EB.syncTables();EB.flush(true);EB.paint();
+  if(m.t==='hello'){const first=!EB.info;EB.info=m;EB.on=true;EB.err='';EB.last='';EB.tbSent=['','','',''];EB.wtSent={};EB.syncTables();EB.flush(true);EB.paint();
     if(first&&EB.useAll){try{toast('Native audio engine is on ('+(m.device||'default output')+')')}catch(e){}}
     if(S.playing&&S.tracks.some(t=>t.type==='ls'))EB.startPlay()}
   else if(m.t==='state'){const p=m.master||[0,0];EB.peak=Math.max(p[0]||0,p[1]||0);EB.paintMeter()}
