@@ -7415,6 +7415,7 @@ const fxLat=t=>((t&&t.ch&&t.ch.fx)||[]).reduce((s,f)=>s+(f.lat||0),0);
 function updatePdc(){
   if(!ac)return;let mx=0;
   S.tracks.forEach(t=>{if(t.ch)mx=Math.max(mx,fxLat(t))});
+  try{EB.dirty=true}catch(e){}
   S.tracks.forEach(t=>{if(t.ch&&t.ch.pdc){try{t.ch.pdc.delayTime.value=Math.max(0,Math.min(.24,mx-fxLat(t)))}catch(e){}}});
   PDC_TOTAL=mx+fxLat(MASTER);
 }
@@ -9532,7 +9533,8 @@ EB.build=()=>{
   const buses=S.buses.map(b=>({id:b.id,name:b.name||'',gain:fg(b.vol),pan:b.pan||0,mute:!!b.mute,fx:EB.fxList(b.fx)}));
   // the glue compressor of the page (on by default) is the first master insert
   const masterFx=(S.noGlue?[]:[{type:'comp',on:true,p:{thr:-10,knee:14,ratio:3,att:3,rel:250}}]).concat(EB.fxList(S.masterFx));
-  return {bpm:S.bpm,master:fg(S.master),loop:{on:!!S.cycle&&S.cycleEnd>S.cycleStart,start:S.cycleStart,end:S.cycleEnd},tracks,buses,masterFx};
+  const pdc=S.tracks.reduce((m,t)=>Math.max(m,fxLat(t)),0);   // the slowest insert in the page (seconds): the engine delays its tracks to match
+  return {bpm:S.bpm,pdc:+pdc.toFixed(5),master:fg(S.master),loop:{on:!!S.cycle&&S.cycleEnd>S.cycleStart,start:S.cycleStart,end:S.cycleEnd},tracks,buses,masterFx};
 };
 EB.flush=force=>{
   if(!EB.ready())return;EB.dirty=false;

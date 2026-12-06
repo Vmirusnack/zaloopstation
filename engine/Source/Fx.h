@@ -15,7 +15,7 @@ namespace le
 {
 constexpr double kPiD = 3.14159265358979323846;
 
-enum class FxType { None, Eq, Comp, Delay, Limiter, Filter, Reverb, Chorus, Phaser, Trem, Dist, Ott, Ladder, HarmDist, Rumble, ProEq };
+enum class FxType { None, Eq, Comp, Delay, Limiter, Filter, Reverb, Chorus, Phaser, Trem, Dist, Ott, Ladder, HarmDist, Rumble, ProEq, KeyHarm };
 
 struct PDef { const char* k; float def; };
 
@@ -37,19 +37,20 @@ inline const std::vector<PDef>& fxDefs (FxType t)
         hd { { "band", 1 }, { "freq", 2500 }, { "q", 0.8f }, { "mode", 0 }, { "drive", 18 }, { "bias", 0 }, { "h2", 0 }, { "h3", 0 }, { "h4", 0 }, { "h5", 0 }, { "h6", 0 }, { "h7", 0 }, { "h8", 0 }, { "h9", 0 },
              { "tone", 20000 }, { "auto", 0 }, { "mix", 1 }, { "out", 0 }, { "listen", 0 }, { "lsh", 0 }, { "lrate", 1 }, { "lsync", 0 }, { "ld", 0 }, { "lf", 0 }, { "lb", 0 }, { "lm", 0 },
              { "eat", 5 }, { "erl", 120 }, { "ed", 0 }, { "ef", 0 }, { "eb", 0 }, { "em", 0 }, { "bpm", 140 } },
+        kh { { "key", 4 }, { "scale", 0 }, { "snap", 1 }, { "cut", 150 }, { "mix", 1 }, { "out", 0 }, { "N", 1024 }, { "nc", 0 } },
         rum { { "amount", 0.6f }, { "decay", 1.4f }, { "tune", 55 }, { "res", 6 }, { "tone", 170 }, { "lc", 30 }, { "drive", 9 }, { "thr", -30 }, { "rel", 150 } };
     switch (t)
     {
         case FxType::Eq: return eq; case FxType::Comp: return comp; case FxType::Delay: return delay; case FxType::Limiter: return lim;
         case FxType::Filter: return filt; case FxType::Reverb: return rev; case FxType::Chorus: return cho; case FxType::Phaser: return pha;
-        case FxType::Trem: return tre; case FxType::Dist: return dis; case FxType::Ott: return ott; case FxType::Ladder: return lad; case FxType::HarmDist: return hd; case FxType::Rumble: return rum; default: return none;   // ProEq has no named parameters: its bands are filled from the page's band list
+        case FxType::Trem: return tre; case FxType::Dist: return dis; case FxType::Ott: return ott; case FxType::Ladder: return lad; case FxType::HarmDist: return hd; case FxType::Rumble: return rum; case FxType::KeyHarm: return kh; default: return none;   // ProEq has no named parameters: its bands are filled from the page's band list
     }
 }
 
 inline FxType fxTypeFromName (const std::string& n)
 {
     static const struct { const char* n; FxType t; } m[] = { { "eq", FxType::Eq }, { "comp", FxType::Comp }, { "delay", FxType::Delay }, { "limiter", FxType::Limiter }, { "filter", FxType::Filter },
-        { "reverb", FxType::Reverb }, { "chorus", FxType::Chorus }, { "phaser", FxType::Phaser }, { "trem", FxType::Trem }, { "dist", FxType::Dist }, { "ott", FxType::Ott }, { "ladder", FxType::Ladder }, { "hdist", FxType::HarmDist }, { "rumble", FxType::Rumble }, { "proq", FxType::ProEq } };
+        { "reverb", FxType::Reverb }, { "chorus", FxType::Chorus }, { "phaser", FxType::Phaser }, { "trem", FxType::Trem }, { "dist", FxType::Dist }, { "ott", FxType::Ott }, { "ladder", FxType::Ladder }, { "hdist", FxType::HarmDist }, { "rumble", FxType::Rumble }, { "proq", FxType::ProEq }, { "keyharm", FxType::KeyHarm } };
     for (auto& e : m) if (n == e.n) return e.t;
     return FxType::None;
 }
@@ -57,7 +58,7 @@ inline FxType fxTypeFromName (const std::string& n)
 // the effect names the engine can run (sent to the page in the hello message, so the page keeps tracks with other effects in its own audio)
 inline const std::vector<std::string>& fxSupported()
 {
-    static const std::vector<std::string> v = { "eq", "comp", "delay", "limiter", "filter", "reverb", "chorus", "phaser", "trem", "dist", "ott", "ladder", "hdist", "rumble", "proq" };
+    static const std::vector<std::string> v = { "eq", "comp", "delay", "limiter", "filter", "reverb", "chorus", "phaser", "trem", "dist", "ott", "ladder", "hdist", "rumble", "proq", "keyharm" };
     return v;
 }
 
@@ -82,6 +83,15 @@ struct FxSpec
             const std::vector<const char*>* o = key == "band" ? &band : key == "mode" ? &mode : key == "auto" ? &onOff : key == "listen" ? &listen : key == "lsh" ? &lsh : key == "lsync" ? &lsync : nullptr;
             if (o == nullptr) return false;
             for (size_t i = 0; i < o->size(); ++i) if (s == (*o)[i]) return setNum (key, key == "lsync" ? (double) beats[i] : (double) i);
+            return false;
+        }
+        if (type == FxType::KeyHarm)
+        {   // key and scale as the page names them; Quality: "Fast (≈21 ms)" = 1024-point frames, "High (≈43 ms)" = 2048
+            static const char* keys[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+            static const char* scales[] = { "Minor pentatonic", "Major pentatonic", "Natural minor", "Major", "Phrygian", "Phrygian dominant", "Harmonic minor", "Dorian", "Blues", "Whole tone", "Root + fifth", "Chromatic", "Custom" };
+            if (key == "key") { for (int i = 0; i < 12; ++i) if (s == keys[i]) { v[0] = (float) i; return true; } return false; }
+            if (key == "scale") { for (int i = 0; i < 13; ++i) if (s == scales[i]) { v[1] = (float) i; return true; } return false; }
+            if (key == "q") { v[6] = s.rfind ("High", 0) == 0 ? 2048.0f : 1024.0f; return true; }
             return false;
         }
         if (type == FxType::Comp && key == "auto") { v[11] = s == "on" ? 1.0f : 0.0f; return true; }
@@ -808,6 +818,137 @@ private:
     std::vector<Biquad> st; std::vector<int> lastSig; double outGain = 1;
 };
 
+// ---- Key Harmonizer: phase-vocoder that moves every spectral peak onto the nearest note of a scale (port of the page's ls-key worklet) -----------------
+// Frames of N points (1024 or 2048), hop N/4. Below "Low cut" the sound passes untouched. The wet and the dry path are both delayed by N samples, which the engine reports as latency.
+class KeyHarmFx : public Fx
+{
+public:
+    int latency() const override { return N; }
+    void process (float* L, float* R, int n, const FxSpec& p) override
+    {
+        const int wantN = p.v[6] > 1500 ? 2048 : 1024; if (wantN != N || ! ready) setup (wantN);
+        prm (p);
+        float* io[2] = { L, R };
+        for (int c = 0; c < 2; ++c)
+        {
+            Ch& s = ch[c]; float* y = io[c];
+            for (int i = 0; i < n; ++i)
+            {
+                const double xi = y[i]; s.inF[(size_t) s.rv] = xi;
+                const double wet = s.outF[(size_t) (s.rv - lat)], dry = s.dry[(size_t) s.dp]; s.dry[(size_t) s.dp] = xi; s.dp = s.dp + 1 >= N ? 0 : s.dp + 1;
+                y[i] = (float) ((dry * (1 - mix) + wet * mix) * gOut);
+                if (++s.rv >= N) { s.rv = lat; frame (s); }
+            }
+        }
+    }
+private:
+    struct Ch { std::vector<double> inF, outF, acc, lp, sp, dry; int dp = 0, rv = 0; };
+    static double jsRound (double x) { return std::floor (x + 0.5); }
+    void setup (int n)
+    {
+        ready = true; N = n; H = N >> 2; N2 = N >> 1; lat = N - H;
+        win.assign ((size_t) N, 0.0); for (int i = 0; i < N; ++i) win[(size_t) i] = 0.5 - 0.5 * std::cos (2 * kPiD * i / N);
+        int bits = 0; while ((1 << bits) < N) ++bits; rev.assign ((size_t) N, 0);
+        for (int i = 0; i < N; ++i) { int r = 0; for (int b = 0; b < bits; ++b) if (i & (1 << b)) r |= 1 << (bits - 1 - b); rev[(size_t) i] = r; }
+        cs.assign ((size_t) N2, 0.0); sn.assign ((size_t) N2, 0.0); for (int k = 0; k < N2; ++k) { cs[(size_t) k] = std::cos (2 * kPiD * k / N); sn[(size_t) k] = std::sin (2 * kPiD * k / N); }
+        fr.assign ((size_t) N, 0.0); fi.assign ((size_t) N, 0.0);
+        for (auto* v : { &mag, &fq, &ph, &rat, &sM, &sF, &sT }) v->assign ((size_t) N2 + 1, 0.0);
+        pk.assign ((size_t) N2 + 1, 0);
+        for (auto& c : ch) { c.inF.assign ((size_t) N, 0.0); c.outF.assign ((size_t) H, 0.0); c.acc.assign ((size_t) N, 0.0); c.lp.assign ((size_t) N2 + 1, 0.0); c.sp.assign ((size_t) N2 + 1, 0.0); c.dry.assign ((size_t) N, 0.0); c.dp = 0; c.rv = lat; }
+        k0 = s0 = -1;
+    }
+    void prm (const FxSpec& p)
+    {
+        static const std::vector<std::vector<int>> scales = { { 0, 3, 5, 7, 10 }, { 0, 2, 4, 7, 9 }, { 0, 2, 3, 5, 7, 8, 10 }, { 0, 2, 4, 5, 7, 9, 11 }, { 0, 1, 3, 5, 7, 8, 10 }, { 0, 1, 4, 5, 7, 8, 10 }, { 0, 2, 3, 5, 7, 8, 11 },
+                                                               { 0, 2, 3, 5, 7, 9, 10 }, { 0, 3, 5, 6, 7, 10 }, { 0, 2, 4, 6, 8, 10 }, { 0, 7 }, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 } };
+        const int key = (int) jsRound (p.v[0]), sc = (int) jsRound (p.v[1]); int cu[12]; int nc = std::max (0, std::min (12, (int) p.v[7])); for (int i = 0; i < nc; ++i) cu[i] = (int) p.v[(size_t) 8 + i];
+        const bool cust = sc >= (int) scales.size();
+        int sig = key * 1000 + sc; for (int i = 0; i < nc && cust; ++i) sig = sig * 31 + cu[i] + 1;
+        if (sig != lastSig)
+        {
+            lastSig = sig; for (auto& m : mask) m = false;
+            if (cust && nc > 0) for (int i = 0; i < nc; ++i) mask[(size_t) (((cu[i] + key) % 12 + 12) % 12)] = true;
+            else { const auto& iv = cust ? scales[0] : scales[(size_t) std::max (0, sc)]; for (int i : iv) mask[(size_t) ((i + key) % 12)] = true; }
+        }
+        str = p.v[2]; cut = p.v[3]; mix = p.v[4]; gOut = std::pow (10.0, p.v[5] / 20.0);
+    }
+    void fft (bool inv)
+    {
+        double* re = fr.data(); double* im = fi.data();
+        for (int i = 0; i < N; ++i) { const int j = rev[(size_t) i]; if (j > i) { std::swap (re[i], re[j]); std::swap (im[i], im[j]); } }
+        for (int size = 2; size <= N; size <<= 1)
+        {
+            const int half = size >> 1, step = N / size;
+            for (int i = 0; i < N; i += size)
+                for (int j = 0, k = 0; j < half; ++j, k += step)
+                {
+                    const double wr = cs[(size_t) k], wi = inv ? sn[(size_t) k] : -sn[(size_t) k]; const int a = i + j, b = a + half;
+                    const double tr = wr * re[b] - wi * im[b], ti = wr * im[b] + wi * re[b];
+                    re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+                }
+        }
+    }
+    double snap (double f) const
+    {
+        const double midi = 69 + 12 * std::log2 (f / 440), m0 = jsRound (midi); double best = 1e9, tm = m0;
+        for (int d = -6; d <= 6; ++d) { const double m = m0 + d; const int mi = (int) m; if (mask[(size_t) (((mi % 12) + 12) % 12)]) { const double dd = std::fabs (m - midi); if (dd < best) { best = dd; tm = m; } } }
+        return std::pow (2.0, (tm - midi) * str / 12);
+    }
+    void frame (Ch& c)
+    {
+        const double fpb = sr / N, expct = 2 * kPiD * H / N, osamp = 4; const int cutBin = std::max (1, (int) jsRound (cut / fpb)), topBin = std::min (N2 - 1, (int) std::floor (sr * 0.45 / fpb));
+        double* re = fr.data(); double* im = fi.data();
+        for (int i = 0; i < N; ++i) { re[i] = c.inF[(size_t) i] * win[(size_t) i]; im[i] = 0; }
+        fft (false);
+        double mx = 0;
+        for (int k = 0; k <= N2; ++k)
+        {
+            const double r = re[k], i2 = im[k], m = std::sqrt (r * r + i2 * i2), p = std::atan2 (i2, r);
+            double t = p - c.lp[(size_t) k]; c.lp[(size_t) k] = p; t -= k * expct; t -= 2 * kPiD * jsRound (t / (2 * kPiD)); t = osamp * t / (2 * kPiD);
+            mag[(size_t) k] = m; ph[(size_t) k] = p; fq[(size_t) k] = (k + t) * fpb; if (m > mx) mx = m;
+        }
+        int np = 0; const double thr = mx * 0.002 + 1e-9;
+        for (int k = 2; k < N2 - 1; ++k) { const double m = mag[(size_t) k]; if (m > thr && m > mag[(size_t) k - 1] && m >= mag[(size_t) k + 1] && m > mag[(size_t) k - 2] && m >= mag[(size_t) k + 2]) pk[(size_t) np++] = k; }
+        if (! np) std::fill (rat.begin(), rat.end(), 1.0);
+        else
+        {
+            int start = 0;
+            for (int i = 0; i < np; ++i)
+            {
+                int end = N2 + 1;
+                if (i < np - 1) { double mn = 1e30; int mk = pk[(size_t) i]; for (int k = pk[(size_t) i]; k <= pk[(size_t) i + 1]; ++k) if (mag[(size_t) k] < mn) { mn = mag[(size_t) k]; mk = k; } end = mk + 1; }
+                const double f = fq[(size_t) pk[(size_t) i]], r = (f < cut || f > sr * 0.45 || str <= 0) ? 1.0 : snap (f);
+                for (int k = start; k < end; ++k) rat[(size_t) k] = r;
+                start = end;
+            }
+        }
+        std::fill (sM.begin(), sM.end(), 0.0); std::fill (sF.begin(), sF.end(), 0.0); std::fill (sT.begin(), sT.end(), 0.0);
+        for (int k = cutBin; k <= topBin; ++k)
+        {
+            const int d = (int) jsRound (k * rat[(size_t) k]); if (d < cutBin || d > topBin) continue;
+            sM[(size_t) d] += mag[(size_t) k]; if (mag[(size_t) k] >= sT[(size_t) d]) { sT[(size_t) d] = mag[(size_t) k]; sF[(size_t) d] = fq[(size_t) k] * rat[(size_t) k]; }
+        }
+        for (int k = 0; k <= N2; ++k)
+        {
+            if (k < cutBin || k > topBin) { c.sp[(size_t) k] = ph[(size_t) k]; continue; }
+            if (sM[(size_t) k] > 0) { double t = (sF[(size_t) k] - k * fpb) / fpb; t = 2 * kPiD * t / osamp + k * expct; c.sp[(size_t) k] += t; const double a = c.sp[(size_t) k]; re[k] = sM[(size_t) k] * std::cos (a); im[k] = sM[(size_t) k] * std::sin (a); }
+            else { c.sp[(size_t) k] += k * expct; re[k] = 0; im[k] = 0; }
+        }
+        for (int k = 0; k < cutBin; ++k) { const double m = mag[(size_t) k], a = ph[(size_t) k]; re[k] = m * std::cos (a); im[k] = m * std::sin (a); }
+        for (int k = topBin + 1; k <= N2; ++k) { const double m = mag[(size_t) k], a = ph[(size_t) k]; re[k] = m * std::cos (a); im[k] = m * std::sin (a); }
+        im[0] = 0; im[N2] = 0;
+        for (int k = 1; k < N2; ++k) { re[N - k] = re[k]; im[N - k] = -im[k]; }
+        fft (true);
+        const double sc = 1.0 / (N * 1.5);
+        for (int i = 0; i < N; ++i) c.acc[(size_t) i] += re[i] * win[(size_t) i] * sc;
+        for (int i = 0; i < H; ++i) c.outF[(size_t) i] = c.acc[(size_t) i];
+        std::copy (c.acc.begin() + H, c.acc.end(), c.acc.begin()); std::fill (c.acc.begin() + (N - H), c.acc.end(), 0.0);
+        std::copy (c.inF.begin() + H, c.inF.end(), c.inF.begin());
+    }
+    bool ready = false; int N = 1024, H = 256, N2 = 512, lat = 768, lastSig = -1, k0 = -1, s0 = -1; bool mask[12] {}; double str = 1, cut = 150, mix = 1, gOut = 1;
+    std::vector<double> win, cs, sn, fr, fi, mag, fq, ph, rat, sM, sF, sT; std::vector<int> rev, pk; Ch ch[2];
+};
+
 inline std::shared_ptr<Fx> makeFx (FxType t, double sr, const FxSpec* spec = nullptr)
 {
     std::shared_ptr<Fx> f;
@@ -816,7 +957,7 @@ inline std::shared_ptr<Fx> makeFx (FxType t, double sr, const FxSpec* spec = nul
         case FxType::Eq: f = std::make_shared<EqFx>(); break; case FxType::Comp: f = std::make_shared<CompFx>(); break; case FxType::Delay: f = std::make_shared<DelayFx>(); break;
         case FxType::Limiter: f = std::make_shared<LimiterFx>(); break; case FxType::Filter: f = std::make_shared<FilterFx>(); break; case FxType::Reverb: f = std::make_shared<ReverbFx>(); break;
         case FxType::Chorus: f = std::make_shared<ChorusFx>(); break; case FxType::Phaser: f = std::make_shared<PhaserFx>(); break; case FxType::Trem: f = std::make_shared<TremFx>(); break;
-        case FxType::Dist: f = std::make_shared<DistFx>(); break; case FxType::Ott: f = std::make_shared<OttFx>(); break; case FxType::Ladder: f = std::make_shared<LadderFx>(); break; case FxType::HarmDist: f = std::make_shared<HarmDistFx>(); break; case FxType::Rumble: f = std::make_shared<RumbleFx>(); break; case FxType::ProEq: f = std::make_shared<ProEqFx>(); break; default: return nullptr;
+        case FxType::Dist: f = std::make_shared<DistFx>(); break; case FxType::Ott: f = std::make_shared<OttFx>(); break; case FxType::Ladder: f = std::make_shared<LadderFx>(); break; case FxType::HarmDist: f = std::make_shared<HarmDistFx>(); break; case FxType::Rumble: f = std::make_shared<RumbleFx>(); break; case FxType::ProEq: f = std::make_shared<ProEqFx>(); break; case FxType::KeyHarm: f = std::make_shared<KeyHarmFx>(); break; default: return nullptr;
     }
     f->prepare (sr); if (spec != nullptr) f->warm (*spec);
     return f;

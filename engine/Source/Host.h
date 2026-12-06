@@ -33,6 +33,7 @@ inline FxSpec fxFromJson (const Json& fv, std::vector<std::string>& unsupported)
     if (const Json* po = fv.get ("p"); po != nullptr && po->isObj())
         for (const auto& kv : po->o)
         {
+            if (kv.first == "custom" && f.type == FxType::KeyHarm) { if (kv.second.isArr()) { int nc = 0; for (const auto& e : kv.second.a) if (nc < 12) f.v[(size_t) 8 + nc++] = (float) e.num(); f.v[7] = (float) nc; } continue; }   // the user's own scale
             if (kv.first == "sidechain") { f.keyTrack = kv.second.isStr() ? std::atoi (kv.second.s.c_str()) : (int) kv.second.num(); continue; }   // id of the track that keys a compressor
             if (kv.second.isStr()) f.setStr (kv.first, kv.second.s);
             else if (kv.second.isBool() || kv.second.isNum()) f.setNum (kv.first, kv.second.num());
@@ -77,6 +78,7 @@ inline Project projectFromJson (const Json& v, std::vector<std::string>& unsuppo
     Project p;
     p.bpm = v.num ("bpm", 140.0);
     p.master = (float) v.num ("master", 1.0);
+    p.pdc = v.num ("pdc", 0.0);
     if (const Json* lo = v.get ("loop"); lo != nullptr && lo->isObj()) { p.loop = lo->boolean ("on", false); p.loopStart = lo->num ("start", 0.0); p.loopEnd = lo->num ("end", 16.0); }
     if (const Json* arr = v.get ("tracks"); arr != nullptr && arr->isArr())
         for (const auto& tv : arr->a)

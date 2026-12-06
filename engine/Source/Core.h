@@ -151,6 +151,7 @@ struct Project
     double bpm = 140.0;
     bool loop = false;
     double loopStart = 0.0, loopEnd = 16.0;   // beats
+    double pdc = 0.0;                          // seconds of insert latency the page's own tracks have: the engine lines its tracks up with it
     float master = 1.0f;
     std::vector<Track> tracks;
     std::vector<Bus> buses;
@@ -219,6 +220,7 @@ public:
     {
         sr = sampleRate; blockMax = std::max (1, maxBlock);
         accL.assign ((size_t) blockMax, 0.0); accR.assign ((size_t) blockMax, 0.0);
+        pdcL.assign ((size_t) kMaxTracks * (size_t) blockMax, 0.0f); pdcR.assign ((size_t) kMaxTracks * (size_t) blockMax, 0.0f);
         smoothCoef = 1.0 - std::exp (-1.0 / (0.004 * sr));
         std::lock_guard<std::mutex> lk (mtx);
         pool.clear(); busPool.clear(); fxPool.clear(); plan.store (nullptr); plans.clear(); cur = nullptr;
@@ -274,6 +276,7 @@ public:
             pl->rt[(size_t) i] = rt.get();
             if (t.inst.type == InstType::Wt) { auto wt = wtTabs.find (t.id); if (wt != wtTabs.end()) { pl->proj.tracks[(size_t) i].inst.tab[0] = wt->second[0]; pl->proj.tracks[(size_t) i].inst.tab[1] = wt->second[1]; } }
             pl->tfx[(size_t) i] = fxChain (t.fx, 1, t.id, nextFx);
+            { int lat = 0; for (size_t k = 0; k < pl->tfx[(size_t) i].size() && k < t.fx.size(); ++k) if (pl->tfx[(size_t) i][k] && t.fx[k].on) lat += pl->tfx[(size_t) i][k]->latency(); pl->pdc.push_back (lat); }
             if (t.inst.type != InstType::None)
             {
                 std::shared_ptr<Inst> in; auto it = instPool.find (t.id);
@@ -294,6 +297,15 @@ public:
                     ev.push_back ({ sOff, n.pitch, 0.0f, false });
                 }
             std::stable_sort (ev.begin(), ev.end(), [] (const Ev& a, const Ev& b) { return a.sample != b.sample ? a.sample < b.sample : (a.on < b.on); });   // note-off before note-on
+        }
+        // plug-in delay compensation: every track is delayed so that all of them come out as late as the slowest one (inserts such as the Key Harmonizer add latency)
+        {
+            const int maxPdc = (int) (sr * 0.25); int mx = std::min (maxPdc, (int) std::lround (std::max (0.0, pl->proj.pdc) * sr)); for (int l : pl->pdc) mx = std::max (mx, l);
+            for (int i = 0; i < nt; ++i)
+            {
+                auto& d = pl->pdc[(size_t) i]; d = std::max (0, std::min (maxPdc, mx - d));
+                TrackRt& rt = *pl->rt[(size_t) i]; if (d > 0 && (int) rt.dl.size() != maxPdc + 1) { rt.dl.assign ((size_t) maxPdc + 1, 0.0f); rt.dr.assign ((size_t) maxPdc + 1, 0.0f); rt.dw = 0; }
+            }
         }
         // sidechain keys: which track keys which insert, and in which order the tracks have to be rendered
         {
@@ -418,7 +430,7 @@ public:
 
 private:
     struct Ev { int64_t sample; int pitch; float vel; bool on; int64_t len = 0; };   // len: samples until the note-off (on events), for instruments that plan ahead
-    struct TrackRt { std::unique_ptr<ls::Synth> synth; std::vector<float> sl, sr_, kl, kr; };   // kl/kr: the whole block's sound after the inserts, kept for buses and master that listen to this track
+    struct TrackRt { std::unique_ptr<ls::Synth> synth; std::vector<float> sl, sr_, kl, kr; std::vector<float> dl, dr; int dw = 0; };      // dl/dr/dw: the delay line that lines tracks up when their inserts add latency   // kl/kr: the whole block's sound after the inserts, kept for buses and master that listen to this track
     struct Smooth { double gl = 0, gr = 0; bool init = false; };
     struct BusRt { std::vector<double> l, r; std::vector<float> fl, fr; Smooth sm; };
     using FxChain = std::vector<std::shared_ptr<Fx>>;
@@ -428,7 +440,7 @@ private:
         std::vector<std::vector<Ev>> ev; std::vector<TrackRt*> rt;
         std::vector<FxChain> tfx, bfx; FxChain mfx; std::vector<std::shared_ptr<Inst>> inst; std::vector<BusRt*> brt; std::vector<std::vector<std::pair<int, float>>> sends;
         // external sidechain: for every insert of a track / bus / master, the index of the track that keys it (-1 = none), the order tracks must be rendered in, which tracks buses listen to
-        std::vector<std::vector<int>> tkey, bkey; std::vector<int> mkey; std::vector<int> level; int maxLevel = 0; std::vector<char> keep;
+        std::vector<std::vector<int>> tkey, bkey; std::vector<int> mkey; std::vector<int> pdc; std::vector<int> level; int maxLevel = 0; std::vector<char> keep;
     };
     using FxMap = std::unordered_map<int64_t, std::pair<FxType, std::shared_ptr<Fx>>>;
     using InstMap = std::unordered_map<int, std::pair<InstType, std::shared_ptr<Inst>>>;
@@ -528,6 +540,13 @@ private:
             const Track& t = P.proj.tracks[(size_t) ti];
             TrackRt& rt = *P.rt[(size_t) ti];
             const float* tl = rt.sl.data(); const float* tr = rt.sr_.data();
+            if (P.keep[(size_t) ti]) for (int i = 0; i < seg; ++i) { rt.kl[(size_t) (off + i)] = tl[i]; rt.kr[(size_t) (off + i)] = tr[i]; }   // keys are taken before the delay: they follow the sound as it is made
+            if (const int d = P.pdc[(size_t) ti]; d > 0)
+            {   // delay compensation: the sound goes through a delay line of d samples (the line is kept even for a track that has no delay now, so a change is click-free)
+                const int sz = (int) rt.dl.size(); int w = rt.dw; float* ol = pdcL.data() + (size_t) ti * blockMax; float* orr = pdcR.data() + (size_t) ti * blockMax;
+                for (int i = 0; i < seg; ++i) { rt.dl[(size_t) w] = tl[i]; rt.dr[(size_t) w] = tr[i]; int rp = w - d; if (rp < 0) rp += sz; ol[i] = rt.dl[(size_t) rp]; orr[i] = rt.dr[(size_t) rp]; if (++w >= sz) w = 0; }
+                rt.dw = w; tl = ol; tr = orr;
+            }
             // fader and pan (constant power, -3 dB at the centre like Logic), smoothed per sample
             const bool audible = ! t.mute && (! anySolo || t.solo);
             const double a = (std::clamp ((double) t.pan, -1.0, 1.0) + 1.0) * ls::kPi * 0.25;
@@ -535,7 +554,6 @@ private:
             auto& s = sm[ti];
             if (! s.init) { s.gl = tgl; s.gr = tgr; s.init = true; }
             float pk = 0;
-            if (P.keep[(size_t) ti]) for (int i = 0; i < seg; ++i) { rt.kl[(size_t) (off + i)] = tl[i]; rt.kr[(size_t) (off + i)] = tr[i]; }
             for (int i = 0; i < seg; ++i)
             {
                 s.gl += (tgl - s.gl) * smoothCoef; s.gr += (tgr - s.gr) * smoothCoef;
@@ -558,7 +576,7 @@ private:
     std::vector<std::unique_ptr<Plan>> plans;
     std::atomic<const Plan*> plan { nullptr };
     const Plan* cur = nullptr;
-    std::vector<double> accL, accR;
+    std::vector<double> accL, accR; std::vector<float> pdcL, pdcR;
     Smooth sm[kMaxTracks];
     double mGain = 1.0;
     // transport

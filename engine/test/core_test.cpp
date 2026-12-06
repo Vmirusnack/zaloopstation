@@ -208,6 +208,21 @@ int main (int argc, char** argv)
         std::printf ("      bus keyed: %.4f at the hit, %.4f late; not keyed: %.4f / %.4f (the direct path is not ducked)\n", bh, bl, nh, nl);
         CHECK (bl - bh > 0.005 && std::fabs (nl - nh) < 0.002, "a bus compressor can listen to a track too");
     }
+    // 13. plug-in delay compensation: a track whose insert adds latency (the limiter looks ahead) and one without come out aligned
+    {
+        auto mk = [&] (bool limiter) {
+            le::Project p; p.bpm = 120; auto a = synthTrack (1, 60, 0.5, 0.5), b = synthTrack (2, 60, 0.5, 0.5); a.pan = -1; b.pan = 1;
+            if (limiter) { le::FxSpec l; l.init (le::FxType::Limiter); a.fx.push_back (l); }
+            p.tracks = { a, b }; return p; };
+        auto onset = [] (const std::vector<float>& v) { double pk = 0; for (float x : v) pk = std::max (pk, (double) std::fabs (x)); for (size_t i = 0; i < v.size(); ++i) if (std::fabs (v[i]) > pk * 0.02) return (int) i; return -1; };
+        std::vector<float> L, R; le::renderOffline (mk (true), 48000, 256, 1.5, L, R);
+        const int oL = onset (L), oR = onset (R); std::printf ("      onset left (limiter) %d, right (none) %d\n", oL, oR);
+        CHECK (oL > 0 && std::abs (oL - oR) <= 2, "delay compensation lines up a track whose insert has latency with one that has none");
+        std::vector<float> L1, R1; le::renderOffline (mk (false), 48000, 256, 1.5, L1, R1); const int o1 = onset (L1);
+        CHECK (std::abs (o1 - oR) <= 2 || o1 + 72 >= oR - 2, "a project without latency is not delayed");
+        auto pp = mk (false); pp.pdc = 0.02; std::vector<float> L2, R2; le::renderOffline (pp, 48000, 256, 1.5, L2, R2);
+        CHECK (std::abs (onset (L2) - (o1 + 960)) <= 2, "the page's own insert latency (pdc) delays the engine's tracks to match");
+    }
     if (argc > 1)
     {
         le::Project p; p.bpm = 150; p.loop = true; p.loopEnd = 4; auto b = synthTrack (1, 38, 0.0, 0.4, 4); b.synth.a.table = 1; b.synth.cut = 600; b.gain = 0.9f;

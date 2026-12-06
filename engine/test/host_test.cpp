@@ -136,6 +136,14 @@ int main()
         const double flat = level ("[]"), cut = level ("[{\"on\":true,\"type\":\"highcut\",\"f\":200,\"g\":0,\"q\":1,\"slope\":48}]");
         CHECK (flat > 0.01 && cut < flat * 0.5, "a Pro EQ high cut from the page's JSON darkens the track");
     }
+    // 10. Key Harmonizer from the page's JSON (names for key, scale, quality and a custom scale)
+    {
+        le::Host h; h.renderer.prepare (48000, 512);
+        CHECK (h.handle ("{\"cmd\":\"hello\"}").find ("\"keyharm\"") != std::string::npos, "hello lists the Key Harmonizer");
+        const std::string j = "{\"cmd\":\"project\",\"project\":{\"bpm\":140,\"tracks\":[{\"id\":1,\"name\":\"s\",\"gain\":1,\"pan\":0,\"inst\":{\"type\":\"synth\",\"p\":{\"wave\":\"sawtooth\",\"cutoff\":0.7,\"rel\":0.3}},\"clips\":[{\"start\":0,\"len\":8,\"notes\":[[57,0,4,0.9]]}],\"fx\":[{\"type\":\"keyharm\",\"on\":true,\"p\":{\"key\":\"E\",\"scale\":\"Custom\",\"custom\":[0,4,7],\"snap\":1,\"cut\":150,\"mix\":1,\"out\":0,\"q\":\"Fast (\\u224821 ms)\"}}]}],\"buses\":[],\"masterFx\":[]}}";
+        h.handle (j); h.handle ("{\"cmd\":\"seek\",\"beats\":0}"); h.handle ("{\"cmd\":\"play\"}"); std::vector<float> L, R; render (h, 300, 256, L, R);
+        CHECK (rms (L, 20000, 60000) > 0.005, "a track with a Key Harmonizer insert plays");
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

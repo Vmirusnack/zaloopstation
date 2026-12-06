@@ -176,6 +176,20 @@ int main()
         check (std::fabs (gainAt (1000, [&] (FxSpec& p) { p.v[48] = -6; }) + 6.0) < 0.05, "pro eq: the output gain applies");
         check (std::fabs (gainAt (25, [&] (FxSpec& p) { band (p, 0, 1, 1, 120, 6, 1, 12); }) - 6.0) < 0.8 && std::fabs (gainAt (18000, [&] (FxSpec& p) { band (p, 0, 1, 2, 8000, -5, 1, 12); }) + 5.0) < 0.8, "pro eq: shelves reach their gain");
     }
+    // Key Harmonizer (the filter itself is bit-identical to the page's worklet): a sharp A is pulled onto A, the low cut passes, it reports its latency
+    {
+        auto peakHz = [&] (const std::vector<float>& v, int a, int n, double lo, double hi) { double best = 0, bf = 0; for (double f = lo; f < hi; f += 0.5) { double re = 0, im = 0; for (int i = 0; i < n; ++i) { const double w = 0.5 - 0.5 * std::cos (2 * kPiD * i / n); re += v[(size_t) (a + i)] * w * std::cos (2 * kPiD * f * i / SR); im += v[(size_t) (a + i)] * w * std::sin (2 * kPiD * f * i / SR); } const double m = re * re + im * im; if (m > best) { best = m; bf = f; } } return bf; };
+        auto cfg = [] (FxSpec& p) { p.v[0] = 9; p.v[1] = 0; p.v[2] = 1; p.v[3] = 150; p.v[4] = 1; };          // key A, minor pentatonic
+        auto o = run (FxType::KeyHarm, sine (451.0, 0.3, N * 2), cfg);
+        const double f = peakHz (o, 60000, 8192, 420, 480); std::printf ("      sharp A 451 Hz comes out at %.1f Hz\n", f);
+        check (std::fabs (f - 440.0) < 2.0, "key harmonizer: a sharp A is moved onto A");
+        auto lo = run (FxType::KeyHarm, sine (80.0, 0.3, N * 2), cfg);
+        check (std::fabs (peakHz (lo, 60000, 8192, 60, 100) - 80.0) < 1.0, "key harmonizer: below the low cut the sound is untouched");
+        FxSpec p; p.init (FxType::KeyHarm); auto fx = makeFx (FxType::KeyHarm, SR); std::vector<float> a (4, 0.0f), b (4, 0.0f); fx->process (a.data(), b.data(), 4, p);
+        check (fx->latency() == 1024, "key harmonizer: it reports its 1024-sample latency (2048 in High quality)");
+        FxSpec q; q.init (FxType::KeyHarm); q.setStr ("q", "High (\xE2\x89\x88" "43 ms)"); q.setStr ("key", "E"); q.setStr ("scale", "Minor pentatonic");
+        check (q.v[6] == 2048 && q.v[0] == 4 && q.v[1] == 0, "key harmonizer: option names map like the page");
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

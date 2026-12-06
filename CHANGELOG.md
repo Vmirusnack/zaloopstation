@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.6 (2026-12-06)
+
+### Sound engine
+- **Key Harmonizer runs in the native engine** (desktop and Android). It is a port of the page's phase-vocoder worklet and matches it sample for sample (both Fast and High quality, custom scales included).
+- **Plug-in delay compensation in the engine.** Inserts with latency (Key Harmonizer 21 or 43 ms, the limiter's look-ahead, Harmonic Distortion) no longer shift their track against the others: every native track is delayed to line up with the slowest, and the engine also lines up with the latency of inserts that run in the page.
+
 ## 1.2.5 (2026-12-06)
 
 ### Fixes
