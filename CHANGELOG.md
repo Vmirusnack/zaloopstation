@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.5 (2026-12-06)
+
+### Fixes
+- **Automation is no longer lost in the native engine.** A track with automation lanes (volume, pan, plug-in knobs), a track sent to a bus whose lanes are automated, or any automation on the master now stays in the page, which plays the automation. The native engine has no automation yet, so before this such tracks played flat.
+
 ## 1.2.4 (2026-12-06)
 
 ### Sound engine

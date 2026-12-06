@@ -9488,7 +9488,9 @@ EB.fxOk=t=>{const ok=new Set((EB.info&&EB.info.fx)||EB.fxDefault),sc=!!(EB.info&
 EB.instDefault=['kick','drums','hard'];   // what engines before the basic instruments could play (their hello has no "inst" list)
 EB.instKnown=ty=>new Set((EB.info&&EB.info.inst)||EB.instDefault).has(ty);
 EB.wtPlain=t=>typeof wfxList==='function'&&wfxList(t).every(sl=>!sl||!sl.ty||!sl.on);   // the synth's own FX rack (8 slots) is not in the engine yet: a Wavetable track with an active slot stays in the page
-EB.baseOk=t=>(t.type==='drums'||t.type==='hard'||t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys'||t.type==='sfx'||(t.type==='wt'&&EB.wtPlain(t))||(t.type==='kick'&&kickP(t).src!=='pack'))&&EB.instKnown(t.type)&&EB.fxOk(t);
+EB.hasAuto=o=>!!(o&&o.auto&&Object.values(o.auto).some(a=>a&&a.length));   // automation lanes (volume, pan, plug-in knobs) are played by the page only: the engine has no automation yet
+EB.autoOk=t=>!EB.hasAuto(t)&&!EB.hasAuto(MASTER)&&!Object.keys(t.sends||{}).some(id=>t.sends[id]>0&&EB.hasAuto(S.buses.find(b=>String(b.id)===String(id))));
+EB.baseOk=t=>EB.autoOk(t)&&(t.type==='drums'||t.type==='hard'||t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys'||t.type==='sfx'||(t.type==='wt'&&EB.wtPlain(t))||(t.type==='kick'&&kickP(t).src!=='pack'))&&EB.instKnown(t.type)&&EB.fxOk(t);
 /* Tracks that a sidechain ties together (a compressor and the track it listens to, or that track and everything sent to a bus whose compressor listens to it) are
    in the engine together or not at all: the key signal only exists on the side where the key track plays. */
 EB.scGroupOk=t=>{
