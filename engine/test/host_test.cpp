@@ -126,6 +126,16 @@ int main()
         std::vector<float> L, R; render (h, 400, 256, L, R);
         CHECK (rms (L, 20000, 90000) > 0.02, "kick with a Rumble insert plays");
     }
+    // 9. Pro EQ bands from the page's JSON
+    {
+        le::Host h; h.renderer.prepare (48000, 512);
+        CHECK (h.handle ("{\"cmd\":\"hello\"}").find ("\"proq\"") != std::string::npos, "hello lists the Pro EQ");
+        auto level = [&] (const char* bands) {
+            const std::string j = std::string ("{\"cmd\":\"project\",\"project\":{\"bpm\":140,\"tracks\":[{\"id\":1,\"name\":\"s\",\"gain\":1,\"pan\":0,\"inst\":{\"type\":\"synth\",\"p\":{\"wave\":\"sawtooth\",\"cutoff\":0.7,\"rel\":0.3}},\"clips\":[{\"start\":0,\"len\":8,\"notes\":[[57,0,4,0.9]]}],\"fx\":[{\"type\":\"proq\",\"on\":true,\"p\":{\"out\":0,\"range\":12,\"an\":\"post\",\"bands\":") + bands + "}}]}],\"buses\":[],\"masterFx\":[]}}";
+            h.handle (j); h.handle ("{\"cmd\":\"seek\",\"beats\":0}"); h.handle ("{\"cmd\":\"play\"}"); std::vector<float> L, R; render (h, 150, 256, L, R); h.handle ("{\"cmd\":\"stop\"}"); return rms (L, 8000, 36000); };
+        const double flat = level ("[]"), cut = level ("[{\"on\":true,\"type\":\"highcut\",\"f\":200,\"g\":0,\"q\":1,\"slope\":48}]");
+        CHECK (flat > 0.01 && cut < flat * 0.5, "a Pro EQ high cut from the page's JSON darkens the track");
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.4 (2026-12-06)
+
+### Sound engine
+- **Pro EQ runs in the native engine**: up to 8 bands (bell, low/high shelf, notch, low/high cut at 12, 24 and 48 dB per octave) and the output gain. The filters match the page's own EQ sample for sample (checked against Chromium's biquads to better than -83 dB).
+- Low-pass and high-pass filters now use Web Audio's exact resonance mapping (Q in dB), measured against Chromium. This slightly corrects the filter resonance of the native Synth, Bass, Pad, Keys, FX and Rumble so they sound closer to the page.
+
 ## 1.2.3 (2026-12-06)
 
 ### Sound engine

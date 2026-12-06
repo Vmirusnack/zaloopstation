@@ -15,7 +15,7 @@ namespace le
 {
 constexpr double kPiD = 3.14159265358979323846;
 
-enum class FxType { None, Eq, Comp, Delay, Limiter, Filter, Reverb, Chorus, Phaser, Trem, Dist, Ott, Ladder, HarmDist, Rumble };
+enum class FxType { None, Eq, Comp, Delay, Limiter, Filter, Reverb, Chorus, Phaser, Trem, Dist, Ott, Ladder, HarmDist, Rumble, ProEq };
 
 struct PDef { const char* k; float def; };
 
@@ -42,14 +42,14 @@ inline const std::vector<PDef>& fxDefs (FxType t)
     {
         case FxType::Eq: return eq; case FxType::Comp: return comp; case FxType::Delay: return delay; case FxType::Limiter: return lim;
         case FxType::Filter: return filt; case FxType::Reverb: return rev; case FxType::Chorus: return cho; case FxType::Phaser: return pha;
-        case FxType::Trem: return tre; case FxType::Dist: return dis; case FxType::Ott: return ott; case FxType::Ladder: return lad; case FxType::HarmDist: return hd; case FxType::Rumble: return rum; default: return none;
+        case FxType::Trem: return tre; case FxType::Dist: return dis; case FxType::Ott: return ott; case FxType::Ladder: return lad; case FxType::HarmDist: return hd; case FxType::Rumble: return rum; default: return none;   // ProEq has no named parameters: its bands are filled from the page's band list
     }
 }
 
 inline FxType fxTypeFromName (const std::string& n)
 {
     static const struct { const char* n; FxType t; } m[] = { { "eq", FxType::Eq }, { "comp", FxType::Comp }, { "delay", FxType::Delay }, { "limiter", FxType::Limiter }, { "filter", FxType::Filter },
-        { "reverb", FxType::Reverb }, { "chorus", FxType::Chorus }, { "phaser", FxType::Phaser }, { "trem", FxType::Trem }, { "dist", FxType::Dist }, { "ott", FxType::Ott }, { "ladder", FxType::Ladder }, { "hdist", FxType::HarmDist }, { "rumble", FxType::Rumble } };
+        { "reverb", FxType::Reverb }, { "chorus", FxType::Chorus }, { "phaser", FxType::Phaser }, { "trem", FxType::Trem }, { "dist", FxType::Dist }, { "ott", FxType::Ott }, { "ladder", FxType::Ladder }, { "hdist", FxType::HarmDist }, { "rumble", FxType::Rumble }, { "proq", FxType::ProEq } };
     for (auto& e : m) if (n == e.n) return e.t;
     return FxType::None;
 }
@@ -57,7 +57,7 @@ inline FxType fxTypeFromName (const std::string& n)
 // the effect names the engine can run (sent to the page in the hello message, so the page keeps tracks with other effects in its own audio)
 inline const std::vector<std::string>& fxSupported()
 {
-    static const std::vector<std::string> v = { "eq", "comp", "delay", "limiter", "filter", "reverb", "chorus", "phaser", "trem", "dist", "ott", "ladder", "hdist", "rumble" };
+    static const std::vector<std::string> v = { "eq", "comp", "delay", "limiter", "filter", "reverb", "chorus", "phaser", "trem", "dist", "ott", "ladder", "hdist", "rumble", "proq" };
     return v;
 }
 
@@ -65,7 +65,7 @@ struct FxSpec
 {
     FxType type = FxType::None; bool on = true;
     int keyTrack = 0;                 // external sidechain: id of the track whose signal the compressor listens to (0 = its own input)
-    std::array<float, 40> v {};
+    std::array<float, 64> v {};
     void init (FxType t) { type = t; v.fill (0.0f); const auto& d = fxDefs (t); for (size_t i = 0; i < d.size() && i < v.size(); ++i) v[i] = d[i].def; }
     bool setNum (const std::string& key, double x) { const auto& d = fxDefs (type); for (size_t i = 0; i < d.size(); ++i) if (key == d[i].k) { v[i] = (float) x; return true; } return false; }
     // text options (same order as the page): filter mode, compressor style and auto gain
@@ -90,12 +90,12 @@ struct FxSpec
 };
 
 inline double dbToLin (double d) { return std::pow (10.0, d / 20.0); }
-// Web Audio low-pass / high-pass take Q in dB (Chromium's own mapping); this is the plain biquad Q that gives the same response
-inline double qLpWeb (double db) { const double g = std::pow (10.0, std::max (0.0, db) / 20.0), d = std::sqrt ((4.0 - std::sqrt (std::max (0.0, 16.0 - 16.0 / (g * g)))) / 2.0); return 1.0 / std::max (0.05, d); }
+// Web Audio low-pass / high-pass take Q in dB and use Q = 10^(dB/20) as the plain biquad Q (the spec's formula; checked sample by sample against Chromium's filters, negative values included)
+inline double qLpWeb (double db) { return std::max (0.05, std::pow (10.0, db / 20.0)); }
 
 struct Biquad
 {
-    enum Kind { LP, HP, BP, Peak, LowShelf, HighShelf };
+    enum Kind { LP, HP, BP, Peak, LowShelf, HighShelf, Notch };
     double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] { 0, 0 }, z2[2] { 0, 0 };
     void set (Kind k, double sr, double f, double q, double gdb = 0)
     {
@@ -107,6 +107,7 @@ struct Biquad
             case LP: B0 = (1 - c) / 2; B1 = 1 - c; B2 = B0; A0 = 1 + al; A1 = -2 * c; A2 = 1 - al; break;
             case HP: B0 = (1 + c) / 2; B1 = -(1 + c); B2 = B0; A0 = 1 + al; A1 = -2 * c; A2 = 1 - al; break;
             case BP: B0 = al; B1 = 0; B2 = -al; A0 = 1 + al; A1 = -2 * c; A2 = 1 - al; break;
+            case Notch: B0 = 1; B1 = -2 * c; B2 = 1; A0 = 1 + al; A1 = -2 * c; A2 = 1 - al; break;
             case Peak: B0 = 1 + al * A; B1 = -2 * c; B2 = 1 - al * A; A0 = 1 + al / A; A1 = -2 * c; A2 = 1 - al / A; break;
             case LowShelf: { const double t = 2 * std::sqrt (A) * al;
                 B0 = A * ((A + 1) - (A - 1) * c + t); B1 = 2 * A * ((A - 1) - (A + 1) * c); B2 = A * ((A + 1) - (A - 1) * c - t);
@@ -137,7 +138,7 @@ protected:
     // true when the parameters differ from the last call (so coefficients are recomputed only when needed)
     bool changed (const FxSpec& p) { if (haveLast && p.v == last) return false; last = p.v; haveLast = true; return true; }
 private:
-    std::array<float, 40> last {}; bool haveLast = false;
+    std::array<float, 64> last {}; bool haveLast = false;
 };
 
 // ---- channel EQ: low shelf, two bells, high shelf --------------------------------------------------------------------
@@ -758,6 +759,55 @@ private:
     Biquad hp, pk, lp, lp2; double pre = 1, post = 1, amount = 0; std::shared_ptr<CompFx> comp; FxSpec cs;
 };
 
+// ---- Pro EQ: up to 8 bands (bell, shelves, notch, low/high cut at 12/24/48 dB per octave) ---------------------------------------------------------
+// Spec layout: band b at v[6b..6b+5] = on, type, f, g, q, slope; v[48] = output gain in dB. Types: 0 bell, 1 low shelf, 2 high shelf, 3 low cut, 4 high cut, 5 notch.
+// The cut filters use Web Audio's Q-in-dB mapping, exactly like the page's own filters.
+class ProEqFx : public Fx
+{
+public:
+    static constexpr int kBands = 8, kOut = 48;
+    void process (float* L, float* R, int n, const FxSpec& p) override
+    {
+        if (changed (p)) rebuild (p);
+        const float g = (float) outGain;
+        for (int i = 0; i < n; ++i)
+        {
+            double l = L[i], r = R[i];
+            for (auto& s : st) { l = s.run (0, l); r = s.run (1, r); }
+            L[i] = (float) l * g; R[i] = (float) r * g;
+        }
+    }
+private:
+    void rebuild (const FxSpec& p)
+    {
+        static const double but12[] = { 0.70710678 }, but24[] = { 0.5412, 1.3066 }, but48[] = { 0.5098, 0.6013, 0.8999, 2.5629 };
+        std::vector<int> sig; std::vector<Biquad> next; outGain = dbToLin (p.v[kOut]);
+        for (int b = 0; b < kBands; ++b)
+        {
+            const float* v = &p.v[(size_t) b * 6]; if (v[0] < 0.5f) continue;
+            const int ty = (int) v[1]; const double f = std::max (10.0, std::min (sr * 0.45, (double) v[2])), g = v[3], q = v[4] > 0 ? v[4] : 1.0; const int slope = (int) v[5];
+            std::vector<double> qs; if (ty == 3 || ty == 4) { const double* t = slope == 48 ? but48 : slope == 24 ? but24 : but12; const int c = slope == 48 ? 4 : slope == 24 ? 2 : 1; qs.assign (t, t + c); } else qs.push_back (q);
+            for (double qq : qs)
+            {
+                Biquad bq;
+                switch (ty)
+                {
+                    case 1: bq.set (Biquad::LowShelf, sr, f, 0.70710678, g); break;
+                    case 2: bq.set (Biquad::HighShelf, sr, f, 0.70710678, g); break;
+                    case 3: bq.set (Biquad::HP, sr, f, qq); break;
+                    case 4: bq.set (Biquad::LP, sr, f, qq); break;
+                    case 5: bq.set (Biquad::Notch, sr, f, qq); break;
+                    default: bq.set (Biquad::Peak, sr, f, qq, g); break;
+                }
+                next.push_back (bq); sig.push_back (ty * 8 + (int) next.size());
+            }
+        }
+        if (sig == lastSig && next.size() == st.size()) { for (size_t i = 0; i < next.size(); ++i) { next[i].z1[0] = st[i].z1[0]; next[i].z1[1] = st[i].z1[1]; next[i].z2[0] = st[i].z2[0]; next[i].z2[1] = st[i].z2[1]; } }
+        st = std::move (next); lastSig = std::move (sig);
+    }
+    std::vector<Biquad> st; std::vector<int> lastSig; double outGain = 1;
+};
+
 inline std::shared_ptr<Fx> makeFx (FxType t, double sr, const FxSpec* spec = nullptr)
 {
     std::shared_ptr<Fx> f;
@@ -766,7 +816,7 @@ inline std::shared_ptr<Fx> makeFx (FxType t, double sr, const FxSpec* spec = nul
         case FxType::Eq: f = std::make_shared<EqFx>(); break; case FxType::Comp: f = std::make_shared<CompFx>(); break; case FxType::Delay: f = std::make_shared<DelayFx>(); break;
         case FxType::Limiter: f = std::make_shared<LimiterFx>(); break; case FxType::Filter: f = std::make_shared<FilterFx>(); break; case FxType::Reverb: f = std::make_shared<ReverbFx>(); break;
         case FxType::Chorus: f = std::make_shared<ChorusFx>(); break; case FxType::Phaser: f = std::make_shared<PhaserFx>(); break; case FxType::Trem: f = std::make_shared<TremFx>(); break;
-        case FxType::Dist: f = std::make_shared<DistFx>(); break; case FxType::Ott: f = std::make_shared<OttFx>(); break; case FxType::Ladder: f = std::make_shared<LadderFx>(); break; case FxType::HarmDist: f = std::make_shared<HarmDistFx>(); break; case FxType::Rumble: f = std::make_shared<RumbleFx>(); break; default: return nullptr;
+        case FxType::Dist: f = std::make_shared<DistFx>(); break; case FxType::Ott: f = std::make_shared<OttFx>(); break; case FxType::Ladder: f = std::make_shared<LadderFx>(); break; case FxType::HarmDist: f = std::make_shared<HarmDistFx>(); break; case FxType::Rumble: f = std::make_shared<RumbleFx>(); break; case FxType::ProEq: f = std::make_shared<ProEqFx>(); break; default: return nullptr;
     }
     f->prepare (sr); if (spec != nullptr) f->warm (*spec);
     return f;

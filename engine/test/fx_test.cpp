@@ -164,6 +164,18 @@ int main()
           auto longer = proc (in, [] (FxSpec& q) { q.v[0] = 1; q.v[7] = -6; q.v[1] = 3.5f; }, 128, 0);
           check (fin && rms (L, 140000, 160000) < rms (longer, 140000, 160000) * 0.7 && rms (T, 20000, 40000) < 0.05, "rumble: changing the decay swaps in a shorter tail without a glitch"); }
     }
+    // Pro EQ: bands from the spec behave like their names (the filters themselves match Chromium sample for sample, checked against the page's own EQ)
+    {
+        auto band = [] (FxSpec& p, int b, int on, int ty, double f, double g, double q, int slope) { float* v = &p.v[(size_t) b * 6]; v[0] = (float) on; v[1] = (float) ty; v[2] = (float) f; v[3] = (float) g; v[4] = (float) q; v[5] = (float) slope; };
+        auto gainAt = [&] (double f, const std::function<void (FxSpec&)>& cfg) { auto o = run (FxType::ProEq, sine (f, 0.1, N), cfg); return db (rms (o, 24000, 48000) / (0.1 / std::sqrt (2.0))); };
+        check (std::fabs (gainAt (1000, [&] (FxSpec& p) { band (p, 0, 1, 0, 1000, 9, 2, 12); }) - 9.0) < 0.3, "pro eq: a +9 dB bell lifts its centre by 9 dB");
+        check (std::fabs (gainAt (200, [&] (FxSpec& p) { band (p, 0, 1, 0, 1000, 9, 2, 12); })) < 0.3, "pro eq: a bell leaves far frequencies alone");
+        check (gainAt (30, [&] (FxSpec& p) { band (p, 0, 1, 3, 90, 0, 1, 48); }) < -40 && std::fabs (gainAt (1000, [&] (FxSpec& p) { band (p, 0, 1, 3, 90, 0, 1, 48); })) < 0.3, "pro eq: a 48 dB low cut kills 30 Hz and keeps 1 kHz");
+        check (gainAt (5000, [&] (FxSpec& p) { band (p, 0, 1, 5, 5000, 0, 8, 12); }) < -25, "pro eq: a notch removes its frequency");
+        check (std::fabs (gainAt (1000, [&] (FxSpec& p) { band (p, 0, 0, 0, 1000, 12, 2, 12); })) < 0.01, "pro eq: an off band does nothing");
+        check (std::fabs (gainAt (1000, [&] (FxSpec& p) { p.v[48] = -6; }) + 6.0) < 0.05, "pro eq: the output gain applies");
+        check (std::fabs (gainAt (25, [&] (FxSpec& p) { band (p, 0, 1, 1, 120, 6, 1, 12); }) - 6.0) < 0.8 && std::fabs (gainAt (18000, [&] (FxSpec& p) { band (p, 0, 1, 2, 8000, -5, 1, 12); }) + 5.0) < 0.8, "pro eq: shelves reach their gain");
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

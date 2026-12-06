@@ -14,6 +14,22 @@ inline FxSpec fxFromJson (const Json& fv, std::vector<std::string>& unsupported)
     f.init (fxTypeFromName (type));
     if (f.type == FxType::None) unsupported.push_back (type);
     f.on = fv.boolean ("on", true);
+    if (f.type == FxType::ProEq)
+    {   // the Pro EQ band list: [{on,type,f,g,q,slope}, ...] and the output gain
+        static const char* names[] = { "bell", "lowshelf", "highshelf", "lowcut", "highcut", "notch" };
+        if (const Json* po = fv.get ("p"); po != nullptr && po->isObj())
+        {
+            f.v[ProEqFx::kOut] = (float) po->num ("out", 0);
+            if (const Json* bs = po->get ("bands"); bs != nullptr && bs->isArr())
+                for (size_t b = 0; b < bs->a.size() && b < (size_t) ProEqFx::kBands; ++b)
+                {
+                    const Json& bj = bs->a[b]; float* v = &f.v[b * 6]; int ty = 0; const std::string ts = bj.str ("type");
+                    for (int k = 0; k < 6; ++k) if (ts == names[k]) ty = k;
+                    v[0] = bj.boolean ("on", true) ? 1.0f : 0.0f; v[1] = (float) ty; v[2] = (float) bj.num ("f", 1000); v[3] = (float) bj.num ("g", 0); v[4] = (float) bj.num ("q", 1); v[5] = (float) bj.num ("slope", 12);
+                }
+        }
+        return f;
+    }
     if (const Json* po = fv.get ("p"); po != nullptr && po->isObj())
         for (const auto& kv : po->o)
         {
