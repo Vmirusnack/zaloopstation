@@ -184,6 +184,31 @@ int main()
         auto lo = wtPlay (1.0, 24, 0.3, true), hi = wtPlay (1.0, 108, 0.3, true);
         check (finite (lo, 4.0f) && finite (hi, 4.0f) && rms (hi, 2000, 12000) > 0.001, "wt: extreme pitches are band-limited and finite");
     }
+    // Sample-pack kick: a 100 Hz sample (44.1 kHz) tuned to F; the note's distance from F sets the pitch, the length limit cuts it, the next hit chokes it
+    {
+        auto smp = std::make_shared<Sample>(); smp->rate = 44100; smp->l.resize (22050);
+        for (size_t i = 0; i < smp->l.size(); ++i) smp->l[i] = (float) (0.8 * std::sin (2 * kPiD * 100.0 * (double) i / 44100.0) * std::exp (-(double) i / 44100.0 / 0.4));
+        auto kp = [&] (int pitch, double plen, double secs, bool withSample, double tune = 0)
+        {
+            InstSpec p; p.init (InstType::KickPk); p.v[0] = 1; p.v[1] = 5; p.v[2] = (float) tune; p.v[3] = (float) plen; if (withSample) p.smp = smp;
+            auto in = makeInst (InstType::KickPk, SR); const int N = (int) (secs * SR); std::vector<float> L ((size_t) N), R ((size_t) N);
+            in->noteOn (pitch, 1.0f, p); for (int i = 0; i < N; i += 128) in->render (L.data() + i, R.data() + i, std::min (128, N - i), p);
+            return L;
+        };
+        auto a = kp (53, 400, 0.4, true), b = kp (54, 400, 0.4, true), c = kp (65, 400, 0.4, true), d = kp (53, 100, 0.4, true, 12);
+        check (peak (a, 0, 4800) > 0.15 && finite (a, 2.0f), "kick pack: it plays");
+        check (std::fabs (zcFreq (a, 100, 9600) - 100.0) < 4.0, "kick pack: the key note plays the sample at its own pitch");
+        check (std::fabs (zcFreq (b, 100, 9600) - 100.0 * std::pow (2.0, 1.0 / 12)) < 4.0, "kick pack: one semitone up");
+        check (std::fabs (zcFreq (c, 100, 9600) - 100.0) < 4.0, "kick pack: an octave above the key is the same pitch class (delta 0)");
+        check (std::fabs (zcFreq (d, 100, 4800) - 200.0) < 8.0, "kick pack: tune +12 doubles the pitch");
+        auto e = kp (53, 100, 0.4, true);
+        check (peak (e, 0, 3000) > 0.1 && peak (e, 6000, 19200) < 1e-5, "kick pack: length 100 ms cuts the sample (with a fade)");
+        check (peak (kp (53, 400, 0.2, false), 0, 9600) == 0.0, "kick pack: no sample, no sound");
+        // choke: a second hit 50 ms later removes the tail of the first (4 ms release)
+        { InstSpec p; p.init (InstType::KickPk); p.smp = smp; auto in = makeInst (InstType::KickPk, SR); const int N = 24000; std::vector<float> L ((size_t) N), R ((size_t) N);
+          in->noteOn (53, 1.0f, p); in->render (L.data(), R.data(), 2400, p); in->noteOn (53, 0.0f, p); in->render (L.data() + 2400, R.data() + 2400, N - 2400, p);
+          check (peak (L, 4000, N) < 1e-3, "kick pack: the next hit chokes the previous one"); }
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

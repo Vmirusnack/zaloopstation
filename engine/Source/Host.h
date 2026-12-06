@@ -214,6 +214,22 @@ public:
             }
             return "{\"t\":\"wavetable\",\"slot\":" + std::to_string (slot) + ",\"error\":" + jsonQuote (err) + "}\n";
         }
+        if (cmd == "sample")
+        {
+            // a decoded sample (the kick pack): base64 of little-endian float32 per channel ("l", and "r" when stereo), at "rate" Hz
+            std::vector<unsigned char> a, b; std::string err; const int id = (int) m.num ("id", 0);
+            auto s = std::make_shared<Sample>(); s->rate = m.num ("rate", 48000);
+            if (! base64Decode (m.str ("l"), a) || a.size() < 8 * sizeof (float) || a.size() > 16u * 1024 * 1024) err = "bad data";
+            if (err.empty() && ! m.str ("r").empty() && (! base64Decode (m.str ("r"), b) || b.size() != a.size())) err = "bad right channel";
+            if (err.empty() && (s->rate < 8000 || s->rate > 384000)) err = "bad rate";
+            if (err.empty())
+            {
+                s->l.resize (a.size() / sizeof (float)); std::memcpy (s->l.data(), a.data(), s->l.size() * sizeof (float));
+                if (! b.empty()) { s->r.resize (s->l.size()); std::memcpy (s->r.data(), b.data(), s->r.size() * sizeof (float)); }
+                r.setSample (id, s);
+            }
+            return "{\"t\":\"sample\",\"id\":" + std::to_string (id) + ",\"error\":" + jsonQuote (err) + "}\n";
+        }
         if (cmd == "wttable")
         {
             // Wavetable synth table: base64 of little-endian float32, frames of 2048 samples, for slot 0 or 1 of a track

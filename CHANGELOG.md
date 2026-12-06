@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.7 (2026-12-06)
+
+### Sound engine
+- **Kicks from the sample pack (the Zaag kicks) play in the native engine** (desktop and Android). This is the kick used by the Rumble Techno, Rawphoric and the other hard dance templates, so those projects no longer keep their main kick in the page. The page sends each decoded sample to the engine once; the engine plays it pitched from the sample's key, with the length limit, the fade at the end, the choke by the next hit and the drive/clip stage, as the page does.
+- A pack kick whose sample is not decoded yet still plays in the page.
+
 ## 1.2.6 (2026-12-06)
 
 ### Sound engine

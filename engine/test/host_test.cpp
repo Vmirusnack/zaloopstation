@@ -144,6 +144,31 @@ int main()
         h.handle (j); h.handle ("{\"cmd\":\"seek\",\"beats\":0}"); h.handle ("{\"cmd\":\"play\"}"); std::vector<float> L, R; render (h, 300, 256, L, R);
         CHECK (rms (L, 20000, 60000) > 0.005, "a track with a Key Harmonizer insert plays");
     }
+    // 8. sample-pack kick track from JSON; the sample arrives with the "sample" command (before or after the project)
+    {
+        auto b64 = [] (const unsigned char* d, size_t n)
+        {
+            static const char* A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; std::string o;
+            for (size_t i = 0; i < n; i += 3) { unsigned v = (unsigned) d[i] << 16 | (i + 1 < n ? (unsigned) d[i + 1] << 8 : 0u) | (i + 2 < n ? d[i + 2] : 0u); o += A[v >> 18 & 63]; o += A[v >> 12 & 63]; o += i + 1 < n ? A[v >> 6 & 63] : '='; o += i + 2 < n ? A[v & 63] : '='; }
+            return o;
+        };
+        std::vector<float> sm (24000); for (size_t i = 0; i < sm.size(); ++i) sm[i] = (float) (0.8 * std::sin (6.2831853 * 100.0 * (double) i / 48000.0) * std::exp (-(double) i / 48000.0 / 0.3));
+        const std::string cmd = "{\"cmd\":\"sample\",\"id\":3,\"rate\":48000,\"l\":\"" + b64 ((const unsigned char*) sm.data(), sm.size() * sizeof (float)) + "\"}";
+        const std::string proj = "{\"cmd\":\"project\",\"project\":{\"bpm\":140,\"tracks\":[{\"id\":9,\"name\":\"k\",\"gain\":1,\"pan\":0,\"inst\":{\"type\":\"kickpk\",\"p\":{\"pk\":3,\"key\":5,\"tune\":0,\"plen\":400,\"drive\":0,\"clip\":0,\"mode\":\"tanh\"}},\"clips\":[{\"start\":0,\"len\":8,\"notes\":[[53,0,1,1.0]]}],\"fx\":[]}],\"buses\":[],\"masterFx\":[]}}";
+        auto run = [&] (int order)
+        {
+            le::Host h; h.renderer.prepare (48000, 512); std::string rep;
+            if (order == 1) rep = h.handle (cmd);
+            h.handle (proj);
+            if (order == 2) rep = h.handle (cmd);
+            h.handle ("{\"cmd\":\"seek\",\"beats\":0}"); h.handle ("{\"cmd\":\"play\"}");
+            std::vector<float> L, R; render (h, 60, 256, L, R); return rms (L, 200, 8000);
+        };
+        CHECK (run (1) > 0.05 && run (2) > 0.05, "kickpk plays, whether the sample came before or after the project");
+        CHECK (run (0) < 1e-6, "kickpk without its sample is silent");
+        { le::Host h; h.renderer.prepare (48000, 512); const auto e = h.handle ("{\"cmd\":\"sample\",\"id\":3,\"rate\":48000,\"l\":\"!!\"}"); CHECK (e.find ("\"error\":\"bad") != std::string::npos, "sample rejects bad data"); }
+        { le::Host h; h.renderer.prepare (48000, 512); const auto hi = h.handle ("{\"cmd\":\"hello\"}"); CHECK (hi.find ("kickpk") != std::string::npos, "hello lists kickpk"); }
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

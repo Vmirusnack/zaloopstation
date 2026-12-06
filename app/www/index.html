@@ -9491,7 +9491,9 @@ EB.instKnown=ty=>new Set((EB.info&&EB.info.inst)||EB.instDefault).has(ty);
 EB.wtPlain=t=>typeof wfxList==='function'&&wfxList(t).every(sl=>!sl||!sl.ty||!sl.on);   // the synth's own FX rack (8 slots) is not in the engine yet: a Wavetable track with an active slot stays in the page
 EB.hasAuto=o=>!!(o&&o.auto&&Object.values(o.auto).some(a=>a&&a.length));   // automation lanes (volume, pan, plug-in knobs) are played by the page only: the engine has no automation yet
 EB.autoOk=t=>!EB.hasAuto(t)&&!EB.hasAuto(MASTER)&&!Object.keys(t.sends||{}).some(id=>t.sends[id]>0&&EB.hasAuto(S.buses.find(b=>String(b.id)===String(id))));
-EB.baseOk=t=>EB.autoOk(t)&&(t.type==='drums'||t.type==='hard'||t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys'||t.type==='sfx'||(t.type==='wt'&&EB.wtPlain(t))||(t.type==='kick'&&kickP(t).src!=='pack'))&&EB.instKnown(t.type)&&EB.fxOk(t);
+EB.instType=t=>t.type==='kick'&&kickP(t).src==='pack'?'kickpk':t.type;   // a kick from the sample pack is its own engine instrument
+EB.packReady=t=>{try{return !!(ac&&ac._kb&&ac._kb[kickP(t).pk])}catch(e){return false}};   // the sample must be decoded first, so it can be sent to the engine
+EB.baseOk=t=>EB.autoOk(t)&&(t.type==='drums'||t.type==='hard'||t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys'||t.type==='sfx'||(t.type==='wt'&&EB.wtPlain(t))||(t.type==='kick'&&(kickP(t).src!=='pack'||EB.packReady(t))))&&EB.instKnown(EB.instType(t))&&EB.fxOk(t);
 /* Tracks that a sidechain ties together (a compressor and the track it listens to, or that track and everything sent to a bus whose compressor listens to it) are
    in the engine together or not at all: the key signal only exists on the side where the key track plays. */
 EB.scGroupOk=t=>{
@@ -9511,6 +9513,7 @@ EB.nativeSched=t=>!t.frz&&!LAUNCH.st[t.id]&&((t.type==='ls'&&EB.avail())||EB.fro
 EB.inProject=t=>!t.frz&&(t.type==='ls'||(S.playing?EB.frozen.has(t.id):(EB.useAll&&EB.ready()&&EB.instOk(t))));
 EB.has=()=>S.tracks.some(EB.wants);
 EB.instParams=t=>{
+  if(t.type==='kick'&&kickP(t).src==='pack'){const k=kickP(t),it=KICK_PACK.find(x=>x.n===k.pk)||{key:'F'};return {pk:k.pk,key:KEY_PC[it.key],tune:k.tune||0,plen:k.plen||400,drive:k.drive||0,clip:k.clip||0,mode:k.mode||'tanh'}}
   if(t.type==='kick'){const k=kickP(t),o={};['punch','sweep','len','click','tail','tlen','tune','drive','clip','mode'].forEach(x=>o[x]=k[x]);return o}
   if(t.type==='hard')return Object.assign({},hardP(t));
   if(t.type==='sfx')return Object.assign({},SFX_DEF,t.sx||{});
@@ -9528,7 +9531,7 @@ EB.build=()=>{
     const notes=[];
     (LAUNCH.st[t.id]?[]:t.regions).forEach(r=>{if(r.clip||r.mute)return;midiEvents(t,r).forEach(e=>notes.push([e.p,+e.abs.toFixed(4),+Math.max(.02,e.dur).toFixed(4),+(e.v/127).toFixed(3)]))});
     notes.sort((a,b)=>a[1]-b[1]);
-    return {id:t.id,name:t.name,gain:fg(t.vol),pan:t.pan||0,mute:!!t.mute||(anySolo&&!t.solo),solo:false,synth:t.type==='ls'?lsFull(t):undefined,inst:t.type==='ls'?undefined:{type:t.type,p:EB.instParams(t)},clips:[{start:0,len:BARS*4+16,notes}],fx:EB.fxList(t.fx),sends:EB.sendMap(t)};
+    return {id:t.id,name:t.name,gain:fg(t.vol),pan:t.pan||0,mute:!!t.mute||(anySolo&&!t.solo),solo:false,synth:t.type==='ls'?lsFull(t):undefined,inst:t.type==='ls'?undefined:{type:EB.instType(t),p:EB.instParams(t)},clips:[{start:0,len:BARS*4+16,notes}],fx:EB.fxList(t.fx),sends:EB.sendMap(t)};
   });
   const buses=S.buses.map(b=>({id:b.id,name:b.name||'',gain:fg(b.vol),pan:b.pan||0,mute:!!b.mute,fx:EB.fxList(b.fx)}));
   // the glue compressor of the page (on by default) is the first master insert
@@ -9551,6 +9554,11 @@ EB.syncTables=()=>{
       if(EB.wtSent[sk]===key)return;EB.wtSent[sk]=key;
       try{const tb=wtTableOf(t,o);EB.send({cmd:'wttable',track:t.id,slot,data:EB.wtB64(tb.data instanceof Float32Array?tb.data:new Float32Array(tb.data))})}catch(e){}
     })});
+  // kick-pack samples (decoded by the page) go to the engine once each
+  EB.smpSent=EB.smpSent||{};
+  S.tracks.forEach(t=>{if(t.type!=='kick'||kickP(t).src!=='pack'||!EB.packReady(t))return;
+    const pk=kickP(t).pk;if(EB.smpSent[pk])return;EB.smpSent[pk]=1;
+    try{const b=ac._kb[pk];EB.send({cmd:'sample',id:pk,rate:b.sampleRate,l:EB.wtB64(b.getChannelData(0)),r:b.numberOfChannels>1?EB.wtB64(b.getChannelData(1)):''})}catch(e){EB.smpSent[pk]=0}});
   for(let i=0;i<4;i++){const u=S.lsUser&&S.lsUser[i],key=u?u.b64.length+':'+u.b64.slice(0,48)+':'+u.name:'';
     if(EB.tbSent[i]===key)continue;EB.tbSent[i]=key;if(u)EB.send({cmd:'wavetable',slot:i,name:u.name,data:u.b64})}
 };
@@ -9562,7 +9570,7 @@ EB.start=async()=>{
 };
 EB.msg=m=>{
   if(!m)return;
-  if(m.t==='hello'){const first=!EB.info;EB.info=m;EB.on=true;EB.err='';EB.last='';EB.tbSent=['','','',''];EB.wtSent={};EB.syncTables();EB.flush(true);EB.paint();
+  if(m.t==='hello'){const first=!EB.info;EB.info=m;EB.on=true;EB.err='';EB.last='';EB.tbSent=['','','',''];EB.wtSent={};EB.smpSent={};EB.syncTables();EB.flush(true);EB.paint();
     if(first&&EB.useAll){try{toast('Native audio engine is on ('+(m.device||'default output')+')')}catch(e){}}
     if(S.playing&&S.tracks.some(t=>t.type==='ls'))EB.startPlay()}
   else if(m.t==='state'){const p=m.master||[0,0];EB.peak=Math.max(p[0]||0,p[1]||0);EB.paintMeter()}
