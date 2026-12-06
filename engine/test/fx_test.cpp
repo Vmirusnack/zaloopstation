@@ -127,6 +127,43 @@ int main()
         bool fin = true; for (float v : full) fin = fin && std::isfinite (v) && std::fabs (v) < 8; check (fin, "harmonic distortion: stays finite and bounded at 30 dB drive");
         FxSpec sp; sp.init (FxType::HarmDist); check (sp.setStr ("mode", "Fold") && sp.v[3] == 3 && sp.setStr ("lsync", "1/4") && sp.v[21] == 1 && ! sp.setStr ("mode", "nope"), "harmonic distortion: option names map like the page");
     }
+    // Rumble: dry passes untouched, a low-passed noise-reverb tail follows each kick, the compressor ducks it, any block size gives the same sound
+    {
+        auto kicks = [&] (double amp) { std::vector<float> in ((size_t) (SR * 4), 0.0f);
+            for (int k = 0; k < 8; ++k) { const int s0 = (int) (k * 0.5 * SR); for (int i = 0; i < (int) (SR * 0.3); ++i) { const double t = i / SR; in[(size_t) (s0 + i)] += (float) (amp * std::sin (2 * kPiD * (55 + 60 * std::exp (-t * 40)) * t) * std::exp (-t * 9)); } }
+            return in; };
+        auto proc = [&] (const std::vector<float>& in, const std::function<void (FxSpec&)>& cfg, int blk, uint32_t seed) {
+            FxSpec p; p.init (FxType::Rumble); cfg (p); auto fx = makeFx (FxType::Rumble, SR); dynamic_cast<RumbleFx*> (fx.get())->seedAdd = seed;
+            std::vector<float> L = in, R = in; for (size_t i = 0; i < L.size(); i += (size_t) blk) { const int k = (int) std::min<size_t> ((size_t) blk, L.size() - i); fx->process (L.data() + i, R.data() + i, k, p); }
+            return L; };
+        const auto in = kicks (0.25);
+        auto z = proc (in, [] (FxSpec& p) { p.v[0] = 0; }, 512, 0); double d0 = 0; for (size_t i = 0; i < z.size(); ++i) d0 = std::max (d0, (double) std::fabs (z[i] - in[i]));
+        check (d0 < 1e-6, "rumble: amount 0 leaves the dry signal alone");
+        // wet level against Chromium's own ConvolverNode chain (average of 14 noise impulse responses: 0.335 at 1.0-1.25 s, 0.238 at 1.25-1.5 s)
+        double e4 = 0, e5 = 0; const int R = 6;
+        for (int sd = 0; sd < R; ++sd) { auto o = proc (in, [] (FxSpec& p) { p.v[0] = 1; p.v[7] = -6; }, 512, (uint32_t) sd); double a = 0, b = 0; for (int i = 48000; i < 60000; ++i) { const double x = o[(size_t) i] - in[(size_t) i]; a += x * x; } for (int i = 60000; i < 72000; ++i) { const double x = o[(size_t) i] - in[(size_t) i]; b += x * x; } e4 += a / 12000; e5 += b / 12000; }
+        e4 = std::sqrt (e4 / R); e5 = std::sqrt (e5 / R); std::printf ("      rumble wet rms %.4f %.4f (Chromium 0.3345 0.2376)\n", e4, e5);
+        check (std::fabs (db (e4 / 0.3345)) < 2.0 && std::fabs (db (e5 / 0.2376)) < 2.0, "rumble: wet level agrees with Web Audio within 2 dB");
+        // the tail is a low rumble: almost nothing above 1 kHz
+        { auto o = proc (in, [] (FxSpec& p) { p.v[0] = 1; p.v[7] = -6; }, 512, 1); std::vector<float> w (4096); for (size_t i = 0; i < w.size(); ++i) w[i] = o[60000 + i] - in[60000 + i];
+          double lo = 0, hi = 0; for (double f = 40; f < 6000; f += 20) { double re = 0, im = 0; for (size_t i = 0; i < w.size(); ++i) { const double ww = 0.5 - 0.5 * std::cos (2 * kPiD * (double) i / (double) w.size()); re += w[i] * ww * std::cos (2 * kPiD * f * (double) i / SR); im += w[i] * ww * std::sin (2 * kPiD * f * (double) i / SR); } (f < 500 ? lo : hi) += re * re + im * im; }
+          check (hi < lo * 0.001, "rumble: the tail is low-passed (almost no energy above 500 Hz)"); }
+        // ducking: a low threshold pulls the tail down right after a loud hit
+        { const auto loud = kicks (0.9); auto a = proc (loud, [] (FxSpec& p) { p.v[0] = 1; p.v[7] = -6; }, 512, 2), b = proc (loud, [] (FxSpec& p) { p.v[0] = 1; p.v[7] = -50; }, 512, 2);
+          double ra = 0, rb = 0; for (int i = 24000 + 2400; i < 24000 + 7200; ++i) { const double x = a[(size_t) i] - loud[(size_t) i], y = b[(size_t) i] - loud[(size_t) i]; ra += x * x; rb += y * y; }
+          check (rb < ra * 0.5, "rumble: the tail ducks on the kick (lower threshold = less tail)"); }
+        // the block size does not change the sound
+        { auto a = proc (in, [] (FxSpec& p) { p.v[0] = 1; p.v[7] = -6; }, 64, 3), b = proc (in, [] (FxSpec& p) { p.v[0] = 1; p.v[7] = -6; }, 500, 3); double m = 0; for (size_t i = 0; i < a.size(); ++i) m = std::max (m, (double) std::fabs (a[i] - b[i]));
+          check (m < 1e-3, "rumble: 64-sample and 500-sample blocks sound the same"); }
+        // a new decay is built in the background and swapped in; a long one then a short one leaves a shorter tail, and nothing breaks
+        { FxSpec p; p.init (FxType::Rumble); p.v[0] = 1; p.v[7] = -6; p.v[1] = 3.5f; auto fx = makeFx (FxType::Rumble, SR, &p);
+          std::vector<float> L = in, Rr = in; bool fin = true;
+          for (size_t i = 0; i < L.size(); i += 128) { if (i == 48000) p.v[1] = 0.4f; fx->process (L.data() + i, Rr.data() + i, 128, p); }
+          for (float v : L) fin = fin && std::isfinite (v) && std::fabs (v) < 4;
+          std::vector<float> tailIn ((size_t) SR, 0.0f), T = tailIn, Tr = tailIn; for (size_t i = 0; i < T.size(); i += 128) fx->process (T.data() + i, Tr.data() + i, 128, p);
+          auto longer = proc (in, [] (FxSpec& q) { q.v[0] = 1; q.v[7] = -6; q.v[1] = 3.5f; }, 128, 0);
+          check (fin && rms (L, 140000, 160000) < rms (longer, 140000, 160000) * 0.7 && rms (T, 20000, 40000) < 0.05, "rumble: changing the decay swaps in a shorter tail without a glitch"); }
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

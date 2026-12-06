@@ -117,6 +117,15 @@ int main()
           const auto e1 = h.handle ("{\"cmd\":\"wttable\",\"track\":7,\"slot\":5,\"data\":\"" + data + "\"}"), e2 = h.handle ("{\"cmd\":\"wttable\",\"track\":7,\"slot\":0,\"data\":\"!!!\"}");
           CHECK (e1.find ("\"error\":\"bad") != std::string::npos && e2.find ("\"error\":\"bad") != std::string::npos, "wttable rejects a bad slot and bad data"); }
     }
+    // 8. Rumble insert from the page's JSON: announced in hello, builds its reverb ahead and sounds on a kick
+    {
+        le::Host h; h.renderer.prepare (48000, 512);
+        CHECK (h.handle ("{\"cmd\":\"hello\"}").find ("\"rumble\"") != std::string::npos, "hello lists the Rumble effect");
+        const std::string j = "{\"cmd\":\"project\",\"project\":{\"bpm\":145,\"tracks\":[{\"id\":1,\"name\":\"k\",\"gain\":1,\"pan\":0,\"inst\":{\"type\":\"kick\",\"p\":{}},\"clips\":[{\"start\":0,\"len\":8,\"notes\":[[36,0,0.5,1],[36,1,0.5,1]]}],\"fx\":[{\"type\":\"rumble\",\"on\":true,\"p\":{\"amount\":1,\"decay\":1.2,\"thr\":-30}}]}],\"buses\":[],\"masterFx\":[]}}";
+        h.handle (j); h.handle ("{\"cmd\":\"seek\",\"beats\":0}"); h.handle ("{\"cmd\":\"play\"}");
+        std::vector<float> L, R; render (h, 400, 256, L, R);
+        CHECK (rms (L, 20000, 90000) > 0.02, "kick with a Rumble insert plays");
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

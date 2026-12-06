@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.3 (2026-12-06)
+
+### Sound engine
+- **The Rumble insert now runs in the native engine** (desktop and Android): noise-reverb convolution (zero-latency head plus FFT partitions, so a 4 s decay stays cheap), low cut, tuned resonance, low-pass, saturation and the compressor that ducks the rumble on every kick. The wet level matches Web Audio's ConvolverNode (within about 1 dB). When you change Decay, the new reverb is built a few blocks at a time in the background and swapped in, so the audio never stalls.
+- Rumble tracks stay in the multi-core engine path instead of falling back to the page.
+
 ## 1.2.2 (2026-12-05)
 
 ### Sound engine

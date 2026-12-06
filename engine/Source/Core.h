@@ -441,7 +441,7 @@ private:
             const int64_t key = ((int64_t) kind << 56) ^ ((int64_t) id << 16) ^ (int64_t) i;
             std::shared_ptr<Fx> f;
             auto it = fxPool.find (key);
-            if (it != fxPool.end() && it->second.first == specs[i].type) f = it->second.second; else f = makeFx (specs[i].type, sr);
+            if (it != fxPool.end() && it->second.first == specs[i].type) f = it->second.second; else f = makeFx (specs[i].type, sr, &specs[i]);
             if (f) next[key] = { specs[i].type, f };
             out.push_back (f);
         }

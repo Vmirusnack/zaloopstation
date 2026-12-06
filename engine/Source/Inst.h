@@ -431,7 +431,6 @@ private:
 // ---- Basic instruments of the page: Synth (2 detuned oscillators), Bass (saw + sub sine), Pad (3 detuned oscillators), Keys (FM electric piano) ----
 // Same formulas as startVoice() in the page: one resonant low-pass, a linear attack then an exponential approach to the sustain level, and an exponential release.
 // Chromium's low-pass takes its resonance in dB and turns it into a Q of 1 / d, d = sqrt((4 - sqrt(16 - 16 / g^2)) / 2), g = 10^(dB / 20)
-inline double qLpWeb (double db) { const double g = std::pow (10.0, std::max (0.0, db) / 20.0), d = std::sqrt ((4.0 - std::sqrt (std::max (0.0, 16.0 - 16.0 / (g * g)))) / 2.0); return 1.0 / std::max (0.05, d); }
 // Web Audio normalises its band-limited saw and square to a peak of 1; the Gibbs overshoot of the band-limited shape is about 18 %, so they are 0.85 of the ideal shape
 constexpr double kWebPeak = 0.85;
 // a Web Audio oscillator starts at zero going up (it is a sine series), so the phase at which our wave shapes cross zero upwards

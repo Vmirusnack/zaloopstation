@@ -15,7 +15,7 @@ namespace le
 {
 constexpr double kPiD = 3.14159265358979323846;
 
-enum class FxType { None, Eq, Comp, Delay, Limiter, Filter, Reverb, Chorus, Phaser, Trem, Dist, Ott, Ladder, HarmDist };
+enum class FxType { None, Eq, Comp, Delay, Limiter, Filter, Reverb, Chorus, Phaser, Trem, Dist, Ott, Ladder, HarmDist, Rumble };
 
 struct PDef { const char* k; float def; };
 
@@ -36,19 +36,20 @@ inline const std::vector<PDef>& fxDefs (FxType t)
         lad { { "mode", 0 }, { "cut", 800 }, { "res", 0.4f }, { "drive", 6 }, { "env", 0 }, { "lfoR", 1 }, { "lfoD", 0 }, { "mix", 1 } },
         hd { { "band", 1 }, { "freq", 2500 }, { "q", 0.8f }, { "mode", 0 }, { "drive", 18 }, { "bias", 0 }, { "h2", 0 }, { "h3", 0 }, { "h4", 0 }, { "h5", 0 }, { "h6", 0 }, { "h7", 0 }, { "h8", 0 }, { "h9", 0 },
              { "tone", 20000 }, { "auto", 0 }, { "mix", 1 }, { "out", 0 }, { "listen", 0 }, { "lsh", 0 }, { "lrate", 1 }, { "lsync", 0 }, { "ld", 0 }, { "lf", 0 }, { "lb", 0 }, { "lm", 0 },
-             { "eat", 5 }, { "erl", 120 }, { "ed", 0 }, { "ef", 0 }, { "eb", 0 }, { "em", 0 }, { "bpm", 140 } };
+             { "eat", 5 }, { "erl", 120 }, { "ed", 0 }, { "ef", 0 }, { "eb", 0 }, { "em", 0 }, { "bpm", 140 } },
+        rum { { "amount", 0.6f }, { "decay", 1.4f }, { "tune", 55 }, { "res", 6 }, { "tone", 170 }, { "lc", 30 }, { "drive", 9 }, { "thr", -30 }, { "rel", 150 } };
     switch (t)
     {
         case FxType::Eq: return eq; case FxType::Comp: return comp; case FxType::Delay: return delay; case FxType::Limiter: return lim;
         case FxType::Filter: return filt; case FxType::Reverb: return rev; case FxType::Chorus: return cho; case FxType::Phaser: return pha;
-        case FxType::Trem: return tre; case FxType::Dist: return dis; case FxType::Ott: return ott; case FxType::Ladder: return lad; case FxType::HarmDist: return hd; default: return none;
+        case FxType::Trem: return tre; case FxType::Dist: return dis; case FxType::Ott: return ott; case FxType::Ladder: return lad; case FxType::HarmDist: return hd; case FxType::Rumble: return rum; default: return none;
     }
 }
 
 inline FxType fxTypeFromName (const std::string& n)
 {
     static const struct { const char* n; FxType t; } m[] = { { "eq", FxType::Eq }, { "comp", FxType::Comp }, { "delay", FxType::Delay }, { "limiter", FxType::Limiter }, { "filter", FxType::Filter },
-        { "reverb", FxType::Reverb }, { "chorus", FxType::Chorus }, { "phaser", FxType::Phaser }, { "trem", FxType::Trem }, { "dist", FxType::Dist }, { "ott", FxType::Ott }, { "ladder", FxType::Ladder }, { "hdist", FxType::HarmDist } };
+        { "reverb", FxType::Reverb }, { "chorus", FxType::Chorus }, { "phaser", FxType::Phaser }, { "trem", FxType::Trem }, { "dist", FxType::Dist }, { "ott", FxType::Ott }, { "ladder", FxType::Ladder }, { "hdist", FxType::HarmDist }, { "rumble", FxType::Rumble } };
     for (auto& e : m) if (n == e.n) return e.t;
     return FxType::None;
 }
@@ -56,7 +57,7 @@ inline FxType fxTypeFromName (const std::string& n)
 // the effect names the engine can run (sent to the page in the hello message, so the page keeps tracks with other effects in its own audio)
 inline const std::vector<std::string>& fxSupported()
 {
-    static const std::vector<std::string> v = { "eq", "comp", "delay", "limiter", "filter", "reverb", "chorus", "phaser", "trem", "dist", "ott", "ladder", "hdist" };
+    static const std::vector<std::string> v = { "eq", "comp", "delay", "limiter", "filter", "reverb", "chorus", "phaser", "trem", "dist", "ott", "ladder", "hdist", "rumble" };
     return v;
 }
 
@@ -89,6 +90,8 @@ struct FxSpec
 };
 
 inline double dbToLin (double d) { return std::pow (10.0, d / 20.0); }
+// Web Audio low-pass / high-pass take Q in dB (Chromium's own mapping); this is the plain biquad Q that gives the same response
+inline double qLpWeb (double db) { const double g = std::pow (10.0, std::max (0.0, db) / 20.0), d = std::sqrt ((4.0 - std::sqrt (std::max (0.0, 16.0 - 16.0 / (g * g)))) / 2.0); return 1.0 / std::max (0.05, d); }
 
 struct Biquad
 {
@@ -127,6 +130,8 @@ public:
     // same as process(), with a key signal (another track's sound) for effects that can listen to one; the others ignore it
     virtual void processKey (float* L, float* R, const float* kL, const float* kR, int n, const FxSpec& p) { (void) kL; (void) kR; process (L, R, n, p); }
     virtual int latency() const { return 0; }
+    // called on the control thread when the effect is created for a project, so anything heavy (an impulse response) is ready before the first block
+    virtual void warm (const FxSpec& p) { (void) p; }
 protected:
     double sr = 48000;
     // true when the parameters differ from the last call (so coefficients are recomputed only when needed)
@@ -599,7 +604,161 @@ private:
     double env = 0, lph = 0, lh = 0, eIn = 0, eOut = 0, gA = 1, curDrive = -1, curMix = -1, clock = 0; uint32_t seed = 1234567;
 };
 
-inline std::shared_ptr<Fx> makeFx (FxType t, double sr)
+
+// ---- Rumble: the kick goes through a noise reverb, a low cut, a tuned resonance, a low-pass, saturation and a compressor keyed by the dry signal --------------
+// The reverb is a convolution with a decaying noise impulse response (like the page's ConvolverNode): the first 256 taps run directly (no latency), the rest in
+// 256-sample FFT partitions. A new decay builds the next impulse response a few partitions per block, so the audio thread never stalls, then swaps it in.
+// The saturation is not oversampled: it sits after a low-pass of 500 Hz or less and before another of 1.5 kHz or less, so aliasing is far below audibility.
+class RumbleFx : public Fx
+{
+public:
+    void prepare (double s) override
+    {
+        sr = s; fft.init (FN); comp = std::make_shared<CompFx>(); comp->prepare (s);
+        fdlN = (int) std::ceil (kMaxSec * sr / kB) + 3;
+        for (auto& c : ch) { c.fre.assign ((size_t) fdlN * kNB, 0.0f); c.fim.assign ((size_t) fdlN * kNB, 0.0f); c.hist.assign (kB, 0.0f); c.tail.assign (kB, 0.0f); c.ovl.assign (kB, 0.0f); c.inb.assign (kB, 0.0f); c.fill = 0; c.blk = 0; }
+        cur.reset(); bld.reset(); curSz = 0; accRe.assign (kNB, 0.0f); accIm.assign (kNB, 0.0f); zr.assign (FN, 0.0f); zi.assign (FN, 0.0f);
+        scr.assign ((size_t) kCh + kB, 0.0f); dl.assign ((size_t) kCh, 0.0f); dr.assign ((size_t) kCh, 0.0f); wl.assign ((size_t) kCh, 0.0f); wr.assign ((size_t) kCh, 0.0f);
+    }
+    uint32_t seedAdd = 0;      // changes the noise of the impulse response (tests average over several)
+    void warm (const FxSpec& p) override { if (cur) return; startBuild (p.v[1]); while (bld && ! done_) stepBuild (1 << 20); finishBuild(); }
+    void process (float* L, float* R, int n, const FxSpec& p) override
+    {
+        if (! cur) { startBuild (p.v[1]); while (bld && ! done_) stepBuild (1 << 20); finishBuild(); }
+        else
+        {
+            if (bld) { stepBuild (16); finishBuild(); }
+            else if (std::fabs (p.v[1] - curSz) / curSz > 0.04) startBuild (p.v[1]);
+        }
+        if (changed (p))
+        {
+            hp.set (Biquad::HP, sr, p.v[5], qLpWeb (0.7)); pk.set (Biquad::Peak, sr, p.v[2], 4.0, p.v[3]); lp.set (Biquad::LP, sr, p.v[4], qLpWeb (0.7)); lp2.set (Biquad::LP, sr, p.v[4] * 3.0, qLpWeb (0.5));
+            pre = dbToLin (p.v[6]); post = dbToLin (-p.v[6] * 0.45); amount = p.v[0];
+            cs.init (FxType::Comp); cs.v[0] = p.v[7]; cs.v[1] = 14; cs.v[2] = 2; cs.v[4] = 0.3f; cs.v[5] = p.v[8]; cs.v[8] = 8;
+        }
+        for (int off = 0; off < n; off += kCh)
+        {
+            const int m = std::min (kCh, n - off); float* l = L + off; float* r = R + off;
+            std::copy (l, l + m, dl.begin()); std::copy (r, r + m, dr.begin());
+            conv (0, dl.data(), wl.data(), m); conv (1, dr.data(), wr.data(), m);
+            const double sc = cur->scale;
+            for (int i = 0; i < m; ++i)
+                for (int c = 0; c < 2; ++c)
+                {
+                    float& w = c == 0 ? wl[(size_t) i] : wr[(size_t) i];
+                    double x = hp.run (c, (double) w * sc); x = pk.run (c, x); x = lp.run (c, x);
+                    x = std::tanh (2.0 * std::max (-1.0, std::min (1.0, x * pre))) * post;      // the page's curve: tanh(2x) on [-1, 1]
+                    w = (float) lp2.run (c, x);
+                }
+            comp->processKey (wl.data(), wr.data(), dl.data(), dr.data(), m, cs);
+            for (int i = 0; i < m; ++i) { l[i] = dl[(size_t) i] + wl[(size_t) i] * (float) amount; r[i] = dr[(size_t) i] + wr[(size_t) i] * (float) amount; }
+        }
+    }
+private:
+    static constexpr int kB = 256, FN = 512, kNB = 257, kCh = 512; static constexpr double kMaxSec = 4.0;
+    struct FftF
+    {
+        int n = 0, lg = 0; std::vector<float> c, s; std::vector<int> rev;
+        void init (int N)
+        {
+            n = N; lg = 0; while ((1 << lg) < N) ++lg; c.assign ((size_t) N / 2, 0.0f); s.assign ((size_t) N / 2, 0.0f); rev.assign ((size_t) N, 0);
+            for (int k = 0; k < N / 2; ++k) { c[(size_t) k] = (float) std::cos (2 * kPiD * k / N); s[(size_t) k] = (float) std::sin (2 * kPiD * k / N); }
+            for (int i = 1; i < N; ++i) rev[(size_t) i] = (rev[(size_t) i >> 1] >> 1) | ((i & 1) << (lg - 1));
+        }
+        void run (float* re, float* im, bool inv) const
+        {
+            for (int i = 0; i < n; ++i) { const int j = rev[(size_t) i]; if (i < j) { std::swap (re[i], re[j]); std::swap (im[i], im[j]); } }
+            const float sg = inv ? 1.0f : -1.0f;
+            for (int len = 2; len <= n; len <<= 1)
+            {
+                const int h = len >> 1, st = n / len;
+                for (int i = 0; i < n; i += len)
+                    for (int k = 0; k < h; ++k)
+                    {
+                        const float wr = c[(size_t) (k * st)], wi = sg * s[(size_t) (k * st)]; const int a = i + k, b = a + h;
+                        const float xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
+                        re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+                    }
+            }
+            if (inv) { const float g = 1.0f / (float) n; for (int i = 0; i < n; ++i) { re[i] *= g; im[i] *= g; } }
+        }
+    };
+    struct IR { int K = 0; double scale = 1; std::vector<float> hre[2], him[2], head[2]; };      // head: the first kB taps reversed, for the direct part
+    struct Bld { IR ir; int n = 0, part = 0; double sumSq = 0; uint32_t seed[2] { 0x9E3779B1u, 0x85EBCA6Bu }; double sec = 0; };
+    struct Chan { std::vector<float> fre, fim, hist, tail, ovl, inb; int fill = 0; int blk = 0; };
+
+    void startBuild (double sec)
+    {
+        sec = std::max (0.3, std::min ((double) kMaxSec, sec));
+        bld = std::make_unique<Bld>(); bld->sec = sec; bld->n = std::max (1, (int) std::floor (sr * sec)); bld->ir.K = (bld->n + kB - 1) / kB; bld->seed[0] ^= seedAdd * 2654435761u; bld->seed[1] ^= seedAdd * 40503u + seedAdd;
+        for (int c = 0; c < 2; ++c) { bld->ir.hre[c].assign ((size_t) bld->ir.K * kNB, 0.0f); bld->ir.him[c].assign ((size_t) bld->ir.K * kNB, 0.0f); bld->ir.head[c].assign (kB, 0.0f); }
+    }
+    static double rnd (uint32_t& s) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return (double) s / 2147483648.0 - 1.0; }
+    void stepBuild (int maxParts)
+    {
+        Bld& b = *bld; std::vector<float> re (FN), im (FN);
+        for (int done = 0; done < maxParts && b.part < b.ir.K; ++done, ++b.part)
+            for (int c = 0; c < 2; ++c)
+            {
+                std::fill (re.begin(), re.end(), 0.0f); std::fill (im.begin(), im.end(), 0.0f);
+                for (int j = 0; j < kB; ++j)
+                {
+                    const int i = b.part * kB + j; if (i >= b.n) break;
+                    const double e = 1.0 - (double) i / b.n, x = rnd (b.seed[c]) * e * e * e; b.sumSq += x * x; re[(size_t) j] = (float) x;
+                }
+                if (b.part == 0) { for (int j = 0; j < kB; ++j) b.ir.head[c][(size_t) (kB - 1 - j)] = re[(size_t) j]; continue; }
+                fft.run (re.data(), im.data(), false);
+                std::copy (re.begin(), re.begin() + kNB, b.ir.hre[c].begin() + (size_t) b.part * kNB); std::copy (im.begin(), im.begin() + kNB, b.ir.him[c].begin() + (size_t) b.part * kNB);
+            }
+        if (b.part >= b.ir.K)
+        {   // Chromium's ConvolverNode normalises the impulse response by its RMS power and a calibration constant that depends on the sample rate
+            double power = std::sqrt (b.sumSq / (2.0 * b.n)); if (! std::isfinite (power) || power < 0.000125) power = 0.000125;
+            b.ir.scale = 0.00125 * (44100.0 / sr) / power; done_ = true;
+        }
+    }
+    void finishBuild() { if (bld && done_) { cur = std::make_shared<IR> (std::move (bld->ir)); curSz = bld->sec; bld.reset(); done_ = false; } }
+
+    // one channel: direct part on the first kB taps + the FFT partitions of the rest
+    void conv (int c, const float* x, float* y, int m)
+    {
+        Chan& C = ch[c]; const IR& R = *cur; const float* h = R.head[c].data();
+        std::copy (C.hist.begin(), C.hist.begin() + (kB - 1), scr.begin()); std::copy (x, x + m, scr.begin() + (kB - 1));
+        for (int i = 0; i < m; ++i) { const float* s = scr.data() + i; float a = 0; for (int j = 0; j < kB; ++j) a += h[j] * s[j]; y[i] = a; }
+        std::copy (scr.begin() + m, scr.begin() + m + (kB - 1), C.hist.begin());
+        for (int i = 0; i < m; ++i)
+        {
+            y[i] += C.tail[(size_t) C.fill]; C.inb[(size_t) C.fill] = x[i];
+            if (++C.fill == kB) { blockEnd (c); C.fill = 0; }
+        }
+    }
+    void blockEnd (int c)
+    {
+        Chan& C = ch[c]; const IR& R = *cur; float* re = zr.data(); float* im = zi.data();
+        std::copy (C.inb.begin(), C.inb.end(), re); std::fill (re + kB, re + FN, 0.0f); std::fill (im, im + FN, 0.0f);
+        fft.run (re, im, false);
+        const int slot = C.blk % fdlN; std::copy (re, re + kNB, C.fre.begin() + (size_t) slot * kNB); std::copy (im, im + kNB, C.fim.begin() + (size_t) slot * kNB);
+        std::fill (accRe.begin(), accRe.end(), 0.0f); std::fill (accIm.begin(), accIm.end(), 0.0f);
+        float* ar = accRe.data(); float* ai = accIm.data();
+        for (int k = 1; k < R.K; ++k)
+        {
+            const int s = ((C.blk - (k - 1)) % fdlN + fdlN) % fdlN;
+            const float* xr = C.fre.data() + (size_t) s * kNB; const float* xi = C.fim.data() + (size_t) s * kNB;
+            const float* hr = R.hre[c].data() + (size_t) k * kNB; const float* hi = R.him[c].data() + (size_t) k * kNB;
+            for (int f = 0; f < kNB; ++f) { ar[f] += xr[f] * hr[f] - xi[f] * hi[f]; ai[f] += xr[f] * hi[f] + xi[f] * hr[f]; }
+        }
+        std::copy (ar, ar + kNB, re); std::copy (ai, ai + kNB, im);
+        for (int f = 1; f < kB; ++f) { re[FN - f] = re[f]; im[FN - f] = -im[f]; }
+        fft.run (re, im, true);
+        for (int i = 0; i < kB; ++i) { C.tail[(size_t) i] = re[i] + C.ovl[(size_t) i]; C.ovl[(size_t) i] = re[kB + i]; }
+        ++C.blk;
+    }
+
+    FftF fft; Chan ch[2]; std::shared_ptr<const IR> cur; std::unique_ptr<Bld> bld; bool done_ = false; double curSz = 0; int fdlN = 1;
+    std::vector<float> accRe, accIm, zr, zi, scr, dl, dr, wl, wr;
+    Biquad hp, pk, lp, lp2; double pre = 1, post = 1, amount = 0; std::shared_ptr<CompFx> comp; FxSpec cs;
+};
+
+inline std::shared_ptr<Fx> makeFx (FxType t, double sr, const FxSpec* spec = nullptr)
 {
     std::shared_ptr<Fx> f;
     switch (t)
@@ -607,9 +766,9 @@ inline std::shared_ptr<Fx> makeFx (FxType t, double sr)
         case FxType::Eq: f = std::make_shared<EqFx>(); break; case FxType::Comp: f = std::make_shared<CompFx>(); break; case FxType::Delay: f = std::make_shared<DelayFx>(); break;
         case FxType::Limiter: f = std::make_shared<LimiterFx>(); break; case FxType::Filter: f = std::make_shared<FilterFx>(); break; case FxType::Reverb: f = std::make_shared<ReverbFx>(); break;
         case FxType::Chorus: f = std::make_shared<ChorusFx>(); break; case FxType::Phaser: f = std::make_shared<PhaserFx>(); break; case FxType::Trem: f = std::make_shared<TremFx>(); break;
-        case FxType::Dist: f = std::make_shared<DistFx>(); break; case FxType::Ott: f = std::make_shared<OttFx>(); break; case FxType::Ladder: f = std::make_shared<LadderFx>(); break; case FxType::HarmDist: f = std::make_shared<HarmDistFx>(); break; default: return nullptr;
+        case FxType::Dist: f = std::make_shared<DistFx>(); break; case FxType::Ott: f = std::make_shared<OttFx>(); break; case FxType::Ladder: f = std::make_shared<LadderFx>(); break; case FxType::HarmDist: f = std::make_shared<HarmDistFx>(); break; case FxType::Rumble: f = std::make_shared<RumbleFx>(); break; default: return nullptr;
     }
-    f->prepare (sr);
+    f->prepare (sr); if (spec != nullptr) f->warm (*spec);
     return f;
 }
 }
