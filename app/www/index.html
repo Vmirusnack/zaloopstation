@@ -1259,6 +1259,7 @@ function startVoice(t,p,when,vel,dur){
   if(t.type==='slicer')return sliceVoice(t,p,when,vel);
   if(t.type==='ls')return EB.offline()?null:lsVoice(t,p,when,vel);   // native tracks: the notes go to the audio engine
   if(EB.native(t))return lsVoice(t,p,when,vel);
+  if(t._fxLazy)rebuildFx(t,true);   // the page plays this track after all: its inserts are needed now
   const v=Math.pow(vel/127,1.3);
   if(t.type==='drums'){drum(t,p,when,v);return {off(){}}}
   if(t.type==='kick')return kickVoice(t,p,when,vel);
@@ -2136,10 +2137,12 @@ const FX_DEFS={
   dist:{name:'Distortion',params:[
     {k:'drive',label:'Drive',min:0,max:36,def:12,u:'db'},{k:'tone',label:'Tone',min:500,max:12000,def:5000,log:1,u:'hz'},{k:'mix',label:'Mix',min:0,max:1,def:1,u:'pct'}]}
 };
+// the decaying-noise impulse response of a reverb: one per length and context is enough (several reverbs share it), so opening a project does not make it again for each insert
 function makeIR(ctx,sec){
-  const sr=ctx.sampleRate,n=Math.max(1,Math.floor(sr*sec)),b=ctx.createBuffer(2,n,sr);
-  for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,3)}
-  return b;
+  const sr=ctx.sampleRate,key=Math.round(sec*20),C=ctx._irc||(ctx._irc=new Map());if(C.has(key))return C.get(key);
+  const n=Math.max(1,Math.floor(sr*sec)),b=ctx.createBuffer(2,n,sr);
+  for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++){const e=1-i/n;d[i]=(Math.random()*2-1)*e*e*e}}
+  C.set(key,b);if(C.size>8)C.delete(C.keys().next().value);return b;
 }
 const MAX_FX=6;
 function newFx(type){const p={};FX_DEFS[type].params.forEach(x=>p[x.k]=x.def);if(FX_DEFS[type].init)FX_DEFS[type].init(p);return {id:uid++,type,on:true,p}}
@@ -2206,11 +2209,14 @@ function makeFx(ctx,fx){
   }
   inst.update(fx.p);first=false;return inst;
 }
-function rebuildFx(t){
+function rebuildFx(t,force){
   const ch=t.ch;if(!ch)return;
   try{ch.in.disconnect()}catch(e){}
   (ch.fx||[]).forEach(f=>{try{f.out.disconnect()}catch(e){}if(f.dispose)f.dispose()});
   ch.fx=[];let prev=ch.in;
+  // a track the native engine plays has its inserts there; building them here as well only costs the page time (convolvers, worklets), so they wait until the track is played by the page
+  if(!force&&EB.skipPage(t)){t._fxLazy=true;prev.connect(ch.pdc||ch.pan);t._resync=true;return}
+  t._fxLazy=false;
   (t.fx||[]).forEach(fx=>{if(fx.on===false||t.frz)return;const inst=makeFx(ac,fx);if(!inst)return;prev.connect(inst.in);prev=inst.out;inst.id=fx.id;inst.t=t;ch.fx.push(inst)});
   prev.connect(ch.pdc||ch.pan);t._resync=true;
   if(typeof updatePdc==='function')updatePdc();
@@ -2816,7 +2822,12 @@ function loadComp(ctx){
   p=p.catch(()=>tryUrl('data:application/javascript;base64,'+btoa(unescape(encodeURIComponent(COMP_WK)))));   // a page policy may refuse blob: modules
   return ctx._lscP=p.then(()=>{ctx._lsc=true;return true}).catch(e=>{console.warn('Compressor worklet unavailable, using the basic compressor',e);return false});
 }
-function rebuildAllFx(){[...S.tracks,...S.buses,MASTER].forEach(t=>{if((t.fx||[]).some(f=>f.type==='comp'||f.type==='hdist'||f.type==='rumble'||f.type==='ladder'||f.type==='keyharm'||f.type==='ott'||f.type==='tune'))rebuildFx(t)})}
+// one insert chain at a time, a few milliseconds per turn, so the page never stops for the whole rebuild (a convolver or a worklet is slow to set up on a phone)
+let RAF_GEN=0;
+function rebuildAllFx(){
+  const list=[...S.tracks,...S.buses,MASTER].filter(t=>(t.fx||[]).some(f=>f.type==='comp'||f.type==='hdist'||f.type==='rumble'||f.type==='ladder'||f.type==='keyharm'||f.type==='ott'||f.type==='tune')),gen=++RAF_GEN;let i=0;
+  const step=()=>{if(gen!==RAF_GEN)return;const t0=performance.now();while(i<list.length&&performance.now()-t0<8)rebuildFx(list[i++]);if(i<list.length)setTimeout(step,0)};step();
+}
 const compDef=k=>FX_DEFS.comp.params.find(x=>x.k===k).def;
 function compParams(p){
   const v=k=>p[k]===undefined?compDef(k):p[k];
@@ -9483,6 +9494,15 @@ EB.avail=()=>!!(window.loopEngine&&window.loopEngine.available);
 EB.useAll=(()=>{try{return localStorage.getItem('loopstudio.nativeall')!=='0'}catch(e){return true}})();   // desktop app: play every supported track in the native engine
 EB.frozen=new Set();   // while playing: the instrument tracks that were handed to the engine when play started (the rest stays in the page)
 EB.fxDefault=['eq','comp','delay','limiter','filter','reverb','chorus','phaser','trem','dist'];   // what an engine without a list in its hello can run
+EB.fullInfo={inst:['kick','drums','hard','synth','bass','pad','keys','sfx','wt','kickpk','kbs'],fx:['eq','comp','delay','limiter','filter','reverb','chorus','phaser','trem','dist','ott','ladder','hdist','rumble','proq','keyharm'],sc:true};
+// will the engine play this track? Before its hello arrives, assume the engine of this version (a track that turns out not to be played there gets its inserts built when it is first played by the page)
+EB.skipPage=t=>{
+  try{if(!t.type||t.type==='ls'||t.type==='audio'||t.frz||EB.offline()||!EB.avail()||!EB.useAll)return false;
+    if(EB.info)return EB.instOk(t);
+    EB.info=EB.fullInfo;try{return EB.instOk(t)}finally{EB.info=null}}catch(e){return false}
+};
+// tracks whose inserts were left out because the engine was to play them, but which the page plays now (engine off, old engine, a track the engine cannot take)
+EB.unlazy=()=>{try{S.tracks.forEach(t=>{if(t._fxLazy&&t.ch&&!EB.skipPage(t))rebuildFx(t,true)})}catch(e){}};
 EB.fxOk=t=>{const ok=new Set((EB.info&&EB.info.fx)||EB.fxDefault),sc=!!(EB.info&&EB.info.sc);
   // a compressor with an external sidechain needs an engine that can listen to another track, and the key has to be a track (not a bus)
   return (t.fx||[]).every(f=>f.on===false||(ok.has(f.type)&&(!(f.type==='comp'&&f.p&&f.p.sidechain)||(sc&&!f.p.scl&&S.tracks.some(y=>String(y.id)===String(f.p.sidechain))))))};   // a track with an effect the engine lacks stays in the page, so nothing is lost
@@ -9600,7 +9620,7 @@ EB.start=async()=>{
 };
 EB.msg=m=>{
   if(!m)return;
-  if(m.t==='hello'){const first=!EB.info;EB.info=m;EB.on=true;EB.err='';EB.last='';EB.tbSent=['','','',''];EB.wtSent={};EB.smpSent={};EB.kbSent={};EB.syncTables();EB.flush(true);EB.paint();
+  if(m.t==='hello'){const first=!EB.info;EB.info=m;EB.unlazy();EB.on=true;EB.err='';EB.last='';EB.tbSent=['','','',''];EB.wtSent={};EB.smpSent={};EB.kbSent={};EB.syncTables();EB.flush(true);EB.paint();
     if(first&&EB.useAll){try{toast('Native audio engine is on ('+(m.device||'default output')+')')}catch(e){}}
     if(S.playing&&S.tracks.some(t=>t.type==='ls'))EB.startPlay()}
   else if(m.t==='state'){const p=m.master||[0,0];EB.peak=Math.max(p[0]||0,p[1]||0);EB.paintMeter()}
@@ -9644,12 +9664,13 @@ EB.cheap=()=>{ // a short key that changes when something the engine needs has c
   wrap('setTempo',()=>{EB.dirty=true});
   wrap('panic',()=>{if(EB.ready())EB.send({cmd:'panic'})});
   // start the engine as soon as the project has a track it plays (a new project made after the page opened, an opened file), not only at the first play
-  setInterval(()=>{if(EB.avail()&&EB.useAll&&!EB.on&&!EB.starting&&!EB.tried&&EB.has()){EB.tried=true;EB.start()}},700);
+  setInterval(()=>{if(EB.avail()&&EB.useAll&&!EB.on&&!EB.starting&&!EB.tried&&EB.has()){EB.tried=true;EB.start()}EB.unlazy()},700);
   const play0=window.play;
   window.play=function(){
     const was=S.playing;
     if(!was){EB.frozen=new Set(EB.ready()?S.tracks.filter(t=>t.type!=='ls'&&EB.useAll&&EB.instOk(t)).map(t=>t.id):[]);   // decided once per play, so a track is never played twice
       if(EB.avail()&&EB.useAll&&!EB.on&&!EB.starting)EB.start()}
+    if(!was)S.tracks.forEach(t=>{if(t._fxLazy&&t.ch&&!EB.frozen.has(t.id))rebuildFx(t,true)});   // played by the page: its inserts first
     const r=play0.apply(this,arguments);if(!was&&S.playing&&S.tracks.some(EB.nativeSched))EB.startPlay();return r};
   const pause0=window.pause;
   window.pause=function(){const was=S.playing;const r=pause0.apply(this,arguments);if(was&&EB.ready())EB.send({cmd:'stop'});return r};

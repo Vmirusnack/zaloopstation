@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.9 (2026-12-07)
+
+### Page freezes
+- **Tracks the native engine plays no longer build their inserts in the page.** Opening a project or pressing Play used to set up every reverb convolver and compressor worklet in the page as well as in the engine, which froze the page for several hundred milliseconds on a phone. Now those inserts are built only if the page has to play the track itself (engine off, an older engine, a track the engine cannot take); that happens by itself.
+- **The insert chains that remain are rebuilt one at a time**, a few milliseconds per turn, instead of all at once.
+- **Reverbs share their impulse response** (one noise tail per length), so a project with several reverbs does not generate one for each.
+
 ## 1.2.8 (2026-12-07)
 
 ### Sound engine
