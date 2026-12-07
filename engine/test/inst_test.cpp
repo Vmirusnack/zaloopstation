@@ -209,6 +209,19 @@ int main()
           in->noteOn (53, 1.0f, p); in->render (L.data(), R.data(), 2400, p); in->noteOn (53, 0.0f, p); in->render (L.data() + 2400, R.data() + 2400, N - 2400, p);
           check (peak (L, 4000, N) < 1e-3, "kick pack: the next hit chokes the previous one"); }
     }
+    // Kick Builder: one rendered kick per pitch class; the note picks it (or a fixed root does), plays as it is at full length, is chocked by the next hit
+    {
+        auto mk = [] (double f) { auto s = std::make_shared<Sample>(); s->rate = 48000; s->l.resize (24000); for (size_t i = 0; i < s->l.size(); ++i) s->l[i] = (float) (0.5 * std::sin (2 * kPiD * f * (double) i / 48000.0)); return s; };
+        InstSpec p; p.init (InstType::Kb); p.v[0] = 1000; p.v[2] = 0.8f; p.kbs[5] = mk (100.0); p.kbs[7] = mk (150.0);
+        auto play = [&] (InstSpec sp, int pitch) { auto in = makeInst (InstType::Kb, SR); const int N = 30000; std::vector<float> L ((size_t) N), R ((size_t) N); in->noteOn (pitch, 1.0f, sp); for (int i = 0; i < N; i += 128) in->render (L.data() + i, R.data() + i, std::min (128, N - i), sp); return std::make_pair (L, R); };
+        auto a = play (p, 53).first, b = play (p, 55).first, c = play (p, 54).first;
+        check (std::fabs (peak (a, 0, 24000) - 0.4) < 0.01, "kick builder: plays unscaled (vel^1.2 x vol)");
+        check (std::fabs (zcFreq (a, 100, 9600) - 100.0) < 4.0 && std::fabs (zcFreq (b, 100, 9600) - 150.0) < 5.0, "kick builder: the note's pitch class picks the kick");
+        check (peak (c, 0, 30000) == 0.0, "kick builder: a pitch class without a kick is silent");
+        InstSpec fx = p; fx.v[1] = 7; auto d = play (fx, 53).first; check (std::fabs (zcFreq (d, 100, 9600) - 150.0) < 5.0, "kick builder: a fixed root ignores the note");
+        check (peak (a, 24500, 30000) < 1e-6, "kick builder: it ends with its sample");
+        auto r = play (p, 53).second; check (std::fabs (r[1000] - a[1000]) < 1e-6, "kick builder: mono sample on both channels");
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

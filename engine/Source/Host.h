@@ -73,6 +73,37 @@ inline std::shared_ptr<const WtCfg> wtCfgFromJson (const Json& j)
     return c;
 }
 
+// automation lanes: {"k":"vol"|"pan"|"fx","fx":<insert index>,"p":"<parameter>","step":0|1,"pts":[[beat,value],...]}; a stepped parameter sends option names as strings
+inline std::vector<AutoLane> lanesFromJson (const Json* v, const std::vector<FxSpec>& fx)
+{
+    std::vector<AutoLane> out;
+    if (v == nullptr || ! v->isArr()) return out;
+    for (const auto& lj : v->a)
+    {
+        AutoLane L; const std::string k = lj.str ("k"); L.step = lj.boolean ("step", false);
+        if (k == "vol") L.kind = 0; else if (k == "pan") L.kind = 1;
+        else if (k == "fx")
+        {
+            L.kind = 2; L.fx = (int) lj.num ("fx", -1); if (L.fx < 0 || L.fx >= (int) fx.size()) continue;
+            const auto& d = fxDefs (fx[(size_t) L.fx].type); const std::string name = lj.str ("p"); int idx = -1;
+            for (size_t i = 0; i < d.size(); ++i) if (name == d[i].k) idx = (int) i;
+            if (idx < 0 || idx >= 40) continue;
+            L.param = idx;
+        }
+        else continue;
+        const Json* pa = lj.get ("pts"); if (pa == nullptr || ! pa->isArr()) continue;
+        for (const auto& pt : pa->a)
+        {
+            if (! pt.isArr() || pt.a.size() < 2) continue;
+            float val = (float) pt.a[1].num();
+            if (L.kind == 2 && pt.a[1].isStr()) { FxSpec tmp; tmp.init (fx[(size_t) L.fx].type); if (! tmp.setStr (lj.str ("p"), pt.a[1].s)) continue; val = tmp.v[(size_t) L.param]; }
+            L.pts.push_back ({ pt.a[0].num(), val });
+        }
+        std::stable_sort (L.pts.begin(), L.pts.end(), [] (const auto& x, const auto& y) { return x.first < y.first; });
+        if (! L.pts.empty()) out.push_back (std::move (L));
+    }
+    return out;
+}
 inline Project projectFromJson (const Json& v, std::vector<std::string>& unsupported)
 {
     Project p;
@@ -111,6 +142,7 @@ inline Project projectFromJson (const Json& v, std::vector<std::string>& unsuppo
                     }
             }
             t.fx = fxListFromJson (tv.get ("fx"), unsupported);
+            t.lanes = lanesFromJson (tv.get ("auto"), t.fx);
             if (const Json* so = tv.get ("sends"); so != nullptr && so->isObj())
                 for (const auto& kv : so->o) t.sends.push_back ({ std::atoi (kv.first.c_str()), (float) kv.second.num() });
             p.tracks.push_back (std::move (t));
@@ -121,9 +153,11 @@ inline Project projectFromJson (const Json& v, std::vector<std::string>& unsuppo
             Bus b; b.id = (int) bv.num ("id", 0); b.name = bv.str ("name");
             b.gain = (float) bv.num ("gain", 1.0); b.pan = (float) bv.num ("pan", 0.0); b.mute = bv.boolean ("mute", false);
             b.fx = fxListFromJson (bv.get ("fx"), unsupported);
+            b.lanes = lanesFromJson (bv.get ("auto"), b.fx);
             p.buses.push_back (std::move (b));
         }
     p.masterFx = fxListFromJson (v.get ("masterFx"), unsupported);
+    p.masterLanes = lanesFromJson (v.get ("masterAuto"), p.masterFx);
     return p;
 }
 

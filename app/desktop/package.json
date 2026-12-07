@@ -1,7 +1,7 @@
 {
   "name": "loop-studio",
   "productName": "zaloopstation",
-  "version": "1.2.7",
+  "version": "1.2.8",
   "description": "zaloopstation: a DAW for hardcore, hardstyle and techno",
   "author": "zaloopstation",
   "main": "electron/main.js",

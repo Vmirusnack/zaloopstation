@@ -169,6 +169,56 @@ int main()
         { le::Host h; h.renderer.prepare (48000, 512); const auto e = h.handle ("{\"cmd\":\"sample\",\"id\":3,\"rate\":48000,\"l\":\"!!\"}"); CHECK (e.find ("\"error\":\"bad") != std::string::npos, "sample rejects bad data"); }
         { le::Host h; h.renderer.prepare (48000, 512); const auto hi = h.handle ("{\"cmd\":\"hello\"}"); CHECK (hi.find ("kickpk") != std::string::npos, "hello lists kickpk"); }
     }
+    // 9. Kick Builder track from JSON: one sample per pitch class (ids base+pc), a fixed root, volume
+    {
+        auto b64 = [] (const unsigned char* d, size_t n)
+        {
+            static const char* A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; std::string o;
+            for (size_t i = 0; i < n; i += 3) { unsigned v = (unsigned) d[i] << 16 | (i + 1 < n ? (unsigned) d[i + 1] << 8 : 0u) | (i + 2 < n ? d[i + 2] : 0u); o += A[v >> 18 & 63]; o += A[v >> 12 & 63]; o += i + 1 < n ? A[v >> 6 & 63] : '='; o += i + 2 < n ? A[v & 63] : '='; }
+            return o;
+        };
+        std::vector<float> sm (12000); for (size_t i = 0; i < sm.size(); ++i) sm[i] = (float) (0.8 * std::sin (6.2831853 * 90.0 * (double) i / 48000.0));
+        const std::string cmd = "{\"cmd\":\"sample\",\"id\":1005,\"rate\":48000,\"l\":\"" + b64 ((const unsigned char*) sm.data(), sm.size() * sizeof (float)) + "\"}";
+        auto proj = [] (int root) { return std::string ("{\"cmd\":\"project\",\"project\":{\"bpm\":140,\"tracks\":[{\"id\":4,\"name\":\"kb\",\"gain\":1,\"pan\":0,\"inst\":{\"type\":\"kbs\",\"p\":{\"base\":1000,\"root\":") + std::to_string (root) + ",\"vol\":1}},\"clips\":[{\"start\":0,\"len\":8,\"notes\":[[53,0,1,1.0]]}],\"fx\":[]}],\"buses\":[],\"masterFx\":[]}}"; };
+        auto run = [&] (int root, bool smp) { le::Host h; h.renderer.prepare (48000, 512); h.handle (proj (root)); if (smp) h.handle (cmd); h.handle ("{\"cmd\":\"seek\",\"beats\":0}"); h.handle ("{\"cmd\":\"play\"}"); std::vector<float> L, R; render (h, 40, 256, L, R); return rms (L, 200, 6000); };
+        CHECK (run (-1, true) > 0.1, "kbs plays the kick of the note's pitch class (F = 5)");
+        CHECK (run (-1, false) < 1e-6, "kbs without its sample is silent");
+        CHECK (run (2, true) < 1e-6 && run (5, true) > 0.1, "kbs with a fixed root uses that pitch class's kick");
+    }
+    // 10. automation lanes: fader, pan, insert parameter and master fader follow their curves while the transport runs
+    {
+        auto proj = [] (const std::string& trackExtra, const std::string& fx, const std::string& master)
+        {
+            return std::string ("{\"cmd\":\"project\",\"project\":{\"bpm\":140,") + master + "\"tracks\":[{\"id\":1,\"name\":\"k\",\"gain\":1,\"pan\":0," + trackExtra + "\"inst\":{\"type\":\"kick\",\"p\":{}},\"clips\":[{\"start\":0,\"len\":8,\"notes\":[[48,0,0.2,1.0],[48,1,0.2,1.0],[48,2,0.2,1.0],[48,3,0.2,1.0]]}],\"fx\":[" + fx + "]}],\"buses\":[],\"masterFx\":[]}}";
+        };
+        auto beatPeaks = [&] (const std::string& pj, bool play, std::vector<double>& pk, std::vector<double>* rpk = nullptr)
+        {
+            le::Host h; h.renderer.prepare (48000, 512); h.handle (pj);
+            if (play) { h.handle ("{\"cmd\":\"seek\",\"beats\":0}"); h.handle ("{\"cmd\":\"play\"}"); } else h.handle ("{\"cmd\":\"note\",\"track\":1,\"pitch\":48,\"vel\":1,\"on\":true}");
+            std::vector<float> L, R; render (h, 330, 256, L, R);
+            const int bs = (int) (48000 * 60.0 / 140.0);
+            for (int b = 0; b < 4; ++b) { double m = 0, r = 0; for (int i = b * bs; i < b * bs + 4000 && i < (int) L.size(); ++i) { m = std::max (m, (double) std::fabs (L[(size_t) i])); r = std::max (r, (double) std::fabs (R[(size_t) i])); } pk.push_back (m); if (rpk) rpk->push_back (r); }
+        };
+        std::vector<double> flat, ramp, lft, rgt, fxl, mst, stopped;
+        beatPeaks (proj ("", "", ""), true, flat);
+        beatPeaks (proj ("\"auto\":[{\"k\":\"vol\",\"pts\":[[0,0],[4,1]]}],", "", ""), true, ramp);
+        CHECK (flat[0] > 0.1 && flat[3] > 0.1 && std::fabs (flat[3] / flat[0] - 1.0) < 0.2, "automation: without a lane the kicks are even");
+        CHECK (ramp[0] < 0.05 * flat[0] && ramp[3] > 0.55 * flat[3] && ramp[3] > 2.0 * ramp[1], "automation: a fader lane 0 -> 1 over 4 beats fades the kicks in");
+        std::vector<double> rl;
+        beatPeaks (proj ("\"auto\":[{\"k\":\"pan\",\"pts\":[[0,-1],[4,-1]]}],", "", ""), true, lft, &rl);
+        CHECK (lft[1] > 0.1 && rl[1] < 0.02, "automation: a pan lane at -1 puts the sound in the left channel");
+        beatPeaks (proj ("", "{\"type\":\"ott\",\"on\":true,\"p\":{\"mix\":1}}", ""), true, rgt);
+        beatPeaks (proj ("\"auto\":[{\"k\":\"fx\",\"fx\":0,\"p\":\"outG\",\"pts\":[[0,-60],[4,-60]]}],", "{\"type\":\"ott\",\"on\":true,\"p\":{\"mix\":1}}", ""), true, fxl);
+        CHECK (rgt[1] > 0.05 && fxl[1] < 0.02 * rgt[1], "automation: an insert parameter lane (OTT output gain -60 dB) follows its curve");
+        beatPeaks (proj ("", "", "\"masterAuto\":[{\"k\":\"vol\",\"pts\":[[0,0],[4,0]]}],"), true, mst);
+        CHECK (mst[1] < 1e-4, "automation: a master fader lane at 0 silences the mix");
+        beatPeaks (proj ("\"auto\":[{\"k\":\"vol\",\"pts\":[[0,0],[4,0]]}],", "", ""), false, stopped);
+        CHECK (stopped[0] > 0.1, "automation: lanes are not applied while the transport is stopped");
+        { le::Json j; const std::string txt = "[{\"k\":\"fx\",\"fx\":0,\"p\":\"scale\",\"step\":1,\"pts\":[[4,\"Major\"],[0,\"Natural minor\"]]},{\"k\":\"fx\",\"fx\":3,\"p\":\"x\",\"pts\":[[0,1]]},{\"k\":\"vol\",\"pts\":[]}]";
+          if (le::JsonParser::parse (txt, j)) { std::vector<le::FxSpec> fx (1); fx[0].init (le::FxType::KeyHarm); auto ln = le::lanesFromJson (&j, fx);
+            CHECK (ln.size() == 1 && ln[0].pts.size() == 2 && ln[0].pts[0].first == 0.0 && ln[0].step, "automation: option names become values, points are sorted, bad lanes are dropped"); }
+          else CHECK (false, "automation: parse test json"); }
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

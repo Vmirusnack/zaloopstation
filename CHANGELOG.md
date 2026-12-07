@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.8 (2026-12-07)
+
+### Sound engine
+- **Automation plays in the native engine** (desktop and Android). Fader, pan and plug-in knob curves (Key Harmonizer, OTT) are sent to the engine with the track and followed while the song plays, so an automated track no longer has to stay in the page. A curve being recorded (Touch, Latch, Write) stays with the live fader. The song is not re-sent to the engine each time the fader moves along its curve.
+- **Kick Builder plays in the native engine.** The page renders the kick for each note's pitch class once and sends it; the engine plays it with the choke and volume as the page does. A key played live sends its kick first.
+- **Acid synth (a Wavetable track with the Acid 303 sound)** was already native with the Wavetable synth in 1.2.2.
+
 ## 1.2.7 (2026-12-06)
 
 ### Sound engine

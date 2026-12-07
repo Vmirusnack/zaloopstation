@@ -7,7 +7,7 @@
 
 namespace le
 {
-enum class InstType { None, Kick, Drums, Hard, Synth, Bass, Pad, Keys, Sfx, Wt, KickPk };
+enum class InstType { None, Kick, Drums, Hard, Synth, Bass, Pad, Keys, Sfx, Wt, KickPk, Kb };
 
 inline const std::vector<PDef>& instDefs (InstType t)
 {
@@ -19,18 +19,19 @@ inline const std::vector<PDef>& instDefs (InstType t)
     // the four basic instruments of the page share three parameters: waveform, cutoff (0-1) and release (seconds)
     static const std::vector<PDef> sfx { { "kind", 0 }, { "tone", 0.35f }, { "res", 2.5f }, { "lvl", 0.8f } };
     static const std::vector<PDef> kpk { { "pk", 1 }, { "key", 5 }, { "tune", 0 }, { "plen", 400 }, { "drive", 0 }, { "clip", 0 }, { "mode", 0 } };   // sample-pack kick: sample number, its key (0-11), tune in semitones, length in ms, shaper
+    static const std::vector<PDef> kbd { { "base", 1000 }, { "root", -1 }, { "vol", 1 } };   // Kick Builder: the page renders one kick per pitch class (samples base+0..11); root -1 = pitch by the note, else fixed
     static const std::vector<PDef> wtd { { "drive", 0 }, { "clip", 0 }, { "mode", 0 } };   // the shaper after the synth; everything else is in InstSpec::wt
     static const std::vector<PDef> basic { { "wave", 0 }, { "cutoff", 0.5f }, { "rel", 0.25f } };
     switch (t) { case InstType::Kick: return kick; case InstType::Drums: return drums; case InstType::Hard: return hard;
-                 case InstType::Synth: case InstType::Bass: case InstType::Pad: case InstType::Keys: return basic; case InstType::Sfx: return sfx; case InstType::Wt: return wtd; case InstType::KickPk: return kpk; default: return none; }
+                 case InstType::Synth: case InstType::Bass: case InstType::Pad: case InstType::Keys: return basic; case InstType::Sfx: return sfx; case InstType::Wt: return wtd; case InstType::KickPk: return kpk; case InstType::Kb: return kbd; default: return none; }
 }
 inline InstType instTypeFromName (const std::string& n)
 {
     return n == "kick" ? InstType::Kick : n == "drums" ? InstType::Drums : n == "hard" ? InstType::Hard
-         : n == "synth" ? InstType::Synth : n == "bass" ? InstType::Bass : n == "pad" ? InstType::Pad : n == "keys" ? InstType::Keys : n == "sfx" ? InstType::Sfx : n == "wt" ? InstType::Wt : n == "kickpk" ? InstType::KickPk : InstType::None;
+         : n == "synth" ? InstType::Synth : n == "bass" ? InstType::Bass : n == "pad" ? InstType::Pad : n == "keys" ? InstType::Keys : n == "sfx" ? InstType::Sfx : n == "wt" ? InstType::Wt : n == "kickpk" ? InstType::KickPk : n == "kbs" ? InstType::Kb : InstType::None;
 }
 
-inline const std::vector<std::string>& instSupported() { static const std::vector<std::string> n { "kick", "drums", "hard", "synth", "bass", "pad", "keys", "sfx", "wt", "kickpk" }; return n; }
+inline const std::vector<std::string>& instSupported() { static const std::vector<std::string> n { "kick", "drums", "hard", "synth", "bass", "pad", "keys", "sfx", "wt", "kickpk", "kbs" }; return n; }
 
 
 // ---- Wavetable synth data: the patch and the mip-mapped tables (same layout as the page's ls-wt worklet) ----
@@ -98,6 +99,7 @@ struct InstSpec
     std::shared_ptr<const WtCfg> wt;                 // Wavetable synth: the whole patch (parsed once when the project arrives)
     std::shared_ptr<const WtTable> tab[2];           // Wavetable synth: the two oscillator tables
     std::shared_ptr<const Sample> smp;               // sample-pack kick: the sample v[0] names (attached by the renderer)
+    std::array<std::shared_ptr<const Sample>, 12> kbs; // Kick Builder: the rendered kick of each pitch class (attached by the renderer)
     void init (InstType t) { type = t; v.fill (0.0f); const auto& d = instDefs (t); for (size_t i = 0; i < d.size() && i < v.size(); ++i) v[i] = d[i].def; }
     bool setNum (const std::string& key, double x) { const auto& d = instDefs (type); for (size_t i = 0; i < d.size(); ++i) if (key == d[i].k) { v[i] = (float) x; return true; } return false; }
     bool setStr (const std::string& key, const std::string& s)
@@ -265,8 +267,16 @@ private:
 class KickPkInst : public Inst
 {
 public:
+    explicit KickPkInst (bool kickBuilder = false) : kb (kickBuilder) {}
     void noteOn (int pitch, float vel, const InstSpec& p) override
     {
+        if (kb)   // Kick Builder: the page rendered the kick for each pitch class; play it as it is (no pitching, no shaper, no fade)
+        {
+            const int pc = p.v[1] >= 0 ? (int) p.v[1] % 12 : ((pitch % 12) + 12) % 12; const auto& sm = p.kbs[(size_t) pc];
+            if (! sm || sm->l.empty()) return;
+            if (cur.on) { fade = cur; fade.killing = true; }
+            Voice v; v.on = true; v.s = sm; v.g = std::pow (std::max (0.0f, vel), 1.2) * p.v[2]; v.step = sm->rate / sr; v.len = (double) sm->l.size() / v.step; v.noFade = true; cur = v; return;
+        }
         if (! p.smp || p.smp->l.empty()) return;
         if (cur.on) { fade = cur; fade.killing = true; }
         const Sample& S = *p.smp; const int key = (int) p.v[1], pc = ((pitch % 12) + 12) % 12, delta = ((pc - key + 18) % 12) - 6;
@@ -281,13 +291,14 @@ public:
     {
         std::memset (L, 0, sizeof (float) * (size_t) n); std::memset (R, 0, sizeof (float) * (size_t) n);
         voiceRender (cur, L, R, n); voiceRender (fade, L, R, n);
+        if (kb) { const bool st = cur.s && ! cur.s->r.empty(); for (int i = 0; i < n; ++i) if (! st) R[i] = L[i]; return; }
         const bool stereo = p.smp && ! p.smp->r.empty();
         shaper.setCurve (p.v[4], p.v[5], (int) p.v[6]);
         shaper.process (L, n, 0); if (stereo) shaper.process (R, n, 1);
         for (int i = 0; i < n; ++i) { L[i] *= 0.5f; R[i] = stereo ? R[i] * 0.5f : L[i]; }
     }
 private:
-    struct Voice { bool on = false, killing = false; std::shared_ptr<const Sample> s; double g = 1, step = 1, len = 0, pos = 0, t = 0, kill = 1; };
+    struct Voice { bool on = false, killing = false, noFade = false; std::shared_ptr<const Sample> s; double g = 1, step = 1, len = 0, pos = 0, t = 0, kill = 1; };
     void voiceRender (Voice& v, float* oL, float* oR, int n)
     {
         if (! v.on) return;
@@ -298,14 +309,14 @@ private:
             if (v.t >= v.len) { v.on = false; break; }
             const int k = (int) v.pos; if (k >= N - 1) { v.on = false; break; }
             const double f = v.pos - k;
-            double a = 1.0; if (v.t > fadeStart) a = std::max (0.0, 1.0 - (v.t - fadeStart) / std::max (1.0, v.len - fadeStart));
+            double a = 1.0; if (! v.noFade && v.t > fadeStart) a = std::max (0.0, 1.0 - (v.t - fadeStart) / std::max (1.0, v.len - fadeStart));
             double g = v.g * a; if (v.killing) { v.kill *= killK; g *= v.kill; if (v.kill < 1e-4) { v.on = false; break; } }
             oL[i] += (float) ((S.l[(size_t) k] * (1 - f) + S.l[(size_t) k + 1] * f) * g);
             if (st) oR[i] += (float) ((S.r[(size_t) k] * (1 - f) + S.r[(size_t) k + 1] * f) * g);
             v.pos += v.step; v.t += 1.0;
         }
     }
-    Voice cur, fade; Shaper shaper;
+    bool kb = false; Voice cur, fade; Shaper shaper;
 };
 
 // ---- Drum kit: the synthesised General MIDI drums of the page ----------------------------------------------------------------------------
@@ -841,7 +852,7 @@ private:
 inline std::shared_ptr<Inst> makeInst (InstType t, double sr)
 {
     std::shared_ptr<Inst> i;
-    switch (t) { case InstType::KickPk: i = std::make_shared<KickPkInst>(); break; case InstType::Kick: i = std::make_shared<KickInst>(); break; case InstType::Drums: i = std::make_shared<DrumInst>(); break; case InstType::Hard: i = std::make_shared<HardInst>(); break;
+    switch (t) { case InstType::KickPk: i = std::make_shared<KickPkInst>(); break; case InstType::Kb: i = std::make_shared<KickPkInst> (true); break; case InstType::Kick: i = std::make_shared<KickInst>(); break; case InstType::Drums: i = std::make_shared<DrumInst>(); break; case InstType::Hard: i = std::make_shared<HardInst>(); break;
         case InstType::Synth: case InstType::Bass: case InstType::Pad: case InstType::Keys: i = std::make_shared<BasicInst> (t); break; case InstType::Sfx: i = std::make_shared<SfxInst>(); break; case InstType::Wt: i = std::make_shared<WtInst>(); break; default: return nullptr; }
     i->prepare (sr);
     return i;

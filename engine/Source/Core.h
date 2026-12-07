@@ -132,6 +132,23 @@ private:
 
 struct Note { double start = 0, len = 1; int pitch = 60; float vel = 0.8f; };   // beats, start relative to the clip
 struct Clip { double start = 0, len = 4; std::vector<Note> notes; };            // beats
+// an automation lane: the page sends the curve in the parameter's own units (fader gain, pan, a plug-in knob); between points it ramps linearly, or holds for a stepped parameter
+struct AutoLane
+{
+    int kind = 0;                     // 0 fader, 1 pan, 2 insert parameter
+    int fx = -1, param = 0;           // kind 2: which insert (index in the list) and which parameter
+    bool step = false;
+    std::vector<std::pair<double, float>> pts;   // (beat, value), sorted
+};
+inline float laneAt (const AutoLane& a, double b)
+{
+    const auto& p = a.pts; if (p.empty()) return 0.0f;
+    if (b <= p.front().first) return p.front().second;
+    if (b >= p.back().first) return p.back().second;
+    size_t i = 1; while (p[i].first < b) ++i;
+    if (a.step) return b >= p[i].first ? p[i].second : p[i - 1].second;
+    const double d = p[i].first - p[i - 1].first; return (float) (p[i - 1].second + (p[i].second - p[i - 1].second) * (b - p[i - 1].first) / (d != 0.0 ? d : 1.0));
+}
 struct Track
 {
     int id = 0;
@@ -144,8 +161,9 @@ struct Track
     std::vector<Clip> clips;
     std::vector<FxSpec> fx;                          // inserts, before the fader
     std::vector<std::pair<int, float>> sends;        // (bus id, level), after the fader
+    std::vector<AutoLane> lanes;                     // automation, played while the transport runs
 };
-struct Bus { int id = 0; std::string name; float gain = 1.0f, pan = 0.0f; bool mute = false; std::vector<FxSpec> fx; };
+struct Bus { int id = 0; std::string name; float gain = 1.0f, pan = 0.0f; bool mute = false; std::vector<FxSpec> fx; std::vector<AutoLane> lanes; };
 struct Project
 {
     double bpm = 140.0;
@@ -156,6 +174,7 @@ struct Project
     std::vector<Track> tracks;
     std::vector<Bus> buses;
     std::vector<FxSpec> masterFx;                    // after the master fader
+    std::vector<AutoLane> masterLanes;               // master fader and master insert automation
 };
 
 // Cosmix parameter by its plugin parameter id (same names as in the VST3), e.g. "a_table", "cut", "l1_rate", "m1_amt"
@@ -281,6 +300,7 @@ public:
             auto& rt = pool[t.id];
             if (! rt) { rt = std::make_unique<TrackRt>(); rt->synth = std::make_unique<ls::Synth> (tables); rt->synth->prepare (sr); rt->sl.assign ((size_t) blockMax, 0.0f); rt->sr_.assign ((size_t) blockMax, 0.0f); rt->kl.assign ((size_t) blockMax, 0.0f); rt->kr.assign ((size_t) blockMax, 0.0f); }
             pl->rt[(size_t) i] = rt.get();
+            if (t.inst.type == InstType::Kb) for (int pc = 0; pc < 12; ++pc) { auto sm = samples.find ((int) t.inst.v[0] + pc); if (sm != samples.end()) pl->proj.tracks[(size_t) i].inst.kbs[(size_t) pc] = sm->second; }
             if (t.inst.type == InstType::KickPk) { auto sm = samples.find ((int) t.inst.v[0]); if (sm != samples.end()) pl->proj.tracks[(size_t) i].inst.smp = sm->second; }
             if (t.inst.type == InstType::Wt) { auto wt = wtTabs.find (t.id); if (wt != wtTabs.end()) { pl->proj.tracks[(size_t) i].inst.tab[0] = wt->second[0]; pl->proj.tracks[(size_t) i].inst.tab[1] = wt->second[1]; } }
             pl->tfx[(size_t) i] = fxChain (t.fx, 1, t.id, nextFx);
@@ -395,6 +415,7 @@ public:
         for (auto* b : P.brt) { std::fill (b->l.begin(), b->l.begin() + n, 0.0); std::fill (b->r.begin(), b->r.begin() + n, 0.0); }
         bool anySolo = false; for (const auto& t : P.proj.tracks) anySolo = anySolo || t.solo;
 
+        const double blockBeat = (double) (pos + n / 2) / P.spb;   // buses and the master follow their automation once per block
         int done = 0;
         while (done < n)
         {
@@ -413,8 +434,10 @@ public:
         {
             BusRt& b = *P.brt[bi]; const Bus& bs = P.proj.buses[bi];
             for (int i = 0; i < n; ++i) { b.fl[(size_t) i] = (float) b.l[(size_t) i]; b.fr[(size_t) i] = (float) b.r[(size_t) i]; }
-            runChain (P.bfx[bi], bs.fx, b.fl.data(), b.fr.data(), n, &P, &P.bkey[bi], true);
-            const double a = (std::clamp ((double) bs.pan, -1.0, 1.0) + 1.0) * ls::kPi * 0.25, tgl = bs.mute ? 0.0 : bs.gain * std::cos (a) * 1.41421356237, tgr = bs.mute ? 0.0 : bs.gain * std::sin (a) * 1.41421356237;
+            float bg = bs.gain, bp = bs.pan;
+            if (playingA) for (const auto& ln : bs.lanes) { if (ln.pts.empty()) continue; const float x = laneAt (ln, blockBeat); if (ln.kind == 0) bg = x; else if (ln.kind == 1) bp = x; }
+            runChain (P.bfx[bi], bs.fx, b.fl.data(), b.fr.data(), n, &P, &P.bkey[bi], true, playingA ? &bs.lanes : nullptr, blockBeat);
+            const double a = (std::clamp ((double) bp, -1.0, 1.0) + 1.0) * ls::kPi * 0.25, tgl = bs.mute ? 0.0 : bg * std::cos (a) * 1.41421356237, tgr = bs.mute ? 0.0 : bg * std::sin (a) * 1.41421356237;
             if (! b.sm.init) { b.sm.gl = tgl; b.sm.gr = tgr; b.sm.init = true; }
             for (int i = 0; i < n; ++i)
             {
@@ -424,13 +447,14 @@ public:
         }
 
         // master fader, then the master inserts (the limiter normally sits last)
-        const double mt = P.proj.master; float pl_ = 0, pr_ = 0;
+        double mt = P.proj.master; float pl_ = 0, pr_ = 0;
+        if (playingA) for (const auto& ln : P.proj.masterLanes) if (ln.kind == 0 && ! ln.pts.empty()) mt = laneAt (ln, blockBeat);
         for (int i = 0; i < n; ++i)
         {
             mGain += (mt - mGain) * smoothCoef;
             L[i] = (float) (accL[(size_t) i] * mGain); R[i] = (float) (accR[(size_t) i] * mGain);
         }
-        runChain (P.mfx, P.proj.masterFx, L, R, n, &P, &P.mkey, true);
+        runChain (P.mfx, P.proj.masterFx, L, R, n, &P, &P.mkey, true, playingA ? &P.proj.masterLanes : nullptr, blockBeat);
         for (int i = 0; i < n; ++i) { pl_ = std::max (pl_, std::fabs (L[i])); pr_ = std::max (pr_, std::fabs (R[i])); }
         maxStore (mPeakL, pl_); maxStore (mPeakR, pr_);
         posBeats.store ((double) pos / P.spb);
@@ -474,14 +498,16 @@ private:
     static void allOffAll (const Plan& P) { for (size_t i = 0; i < P.rt.size(); ++i) trkAllOff (P, i); }
     static void trkRender (const Plan& P, size_t i, float* l, float* r, int n) { if (P.inst[i]) P.inst[i]->render (l, r, n, P.proj.tracks[i].inst); else P.rt[i]->synth->render (l, r, n, P.proj.tracks[i].synth); }
     // runs the inserts; keys (optional) holds, per insert, the track that keys it. Tracks are read from the segment buffers, buses and master from the kept block copy.
-    static void runChain (const FxChain& c, const std::vector<FxSpec>& specs, float* l, float* r, int n, const Plan* P = nullptr, const std::vector<int>* keys = nullptr, bool block = false)
+    static void runChain (const FxChain& c, const std::vector<FxSpec>& specs, float* l, float* r, int n, const Plan* P = nullptr, const std::vector<int>* keys = nullptr, bool block = false, const std::vector<AutoLane>* lanes = nullptr, double beat = 0.0)
     {
         for (size_t k = 0; k < c.size() && k < specs.size(); ++k)
         {
             if (! c[k] || ! specs[k].on) continue;
+            const FxSpec* sp = &specs[k]; FxSpec au;
+            if (lanes != nullptr) for (const auto& ln : *lanes) if (ln.kind == 2 && ln.fx == (int) k && ! ln.pts.empty()) { if (sp != &au) { au = specs[k]; sp = &au; } au.v[(size_t) ln.param] = laneAt (ln, beat); }
             const int kj = (P != nullptr && keys != nullptr && k < keys->size()) ? (*keys)[k] : -1;
-            if (kj >= 0) { const TrackRt& kt = *P->rt[(size_t) kj]; c[k]->processKey (l, r, block ? kt.kl.data() : kt.sl.data(), block ? kt.kr.data() : kt.sr_.data(), n, specs[k]); }
-            else c[k]->process (l, r, n, specs[k]);
+            if (kj >= 0) { const TrackRt& kt = *P->rt[(size_t) kj]; c[k]->processKey (l, r, block ? kt.kl.data() : kt.sl.data(), block ? kt.kr.data() : kt.sr_.data(), n, *sp); }
+            else c[k]->process (l, r, n, *sp);
         }
     }
     struct LiveEv { int track; int pitch; float vel; bool on; };
@@ -512,7 +538,7 @@ private:
                 }
             }
             if (seg > c) trkRender (P, (size_t) ti, tl + c, tr + c, seg - c);
-            runChain (P.tfx[(size_t) ti], t.fx, tl, tr, seg, &P, &P.tkey[(size_t) ti]);
+            runChain (P.tfx[(size_t) ti], t.fx, tl, tr, seg, &P, &P.tkey[(size_t) ti], false, playingA ? &t.lanes : nullptr, (double) (p0 + seg / 2) / P.spb);
         };
         // tracks that listen to another track (sidechain) wait for it: level 0 first, then 1, ...; the common case is one level
         auto runSet = [&] (const int* ids, int cnt)
@@ -557,8 +583,10 @@ private:
             }
             // fader and pan (constant power, -3 dB at the centre like Logic), smoothed per sample
             const bool audible = ! t.mute && (! anySolo || t.solo);
-            const double a = (std::clamp ((double) t.pan, -1.0, 1.0) + 1.0) * ls::kPi * 0.25;
-            const double tgl = audible ? t.gain * std::cos (a) * 1.41421356237 * 0.70710678118 : 0.0, tgr = audible ? t.gain * std::sin (a) * 1.41421356237 * 0.70710678118 : 0.0;
+            float gNow = t.gain, pNow = t.pan;
+            if (playingA) for (const auto& ln : t.lanes) { if (ln.pts.empty()) continue; const float x = laneAt (ln, (double) (p0 + seg / 2) / P.spb); if (ln.kind == 0) gNow = x; else if (ln.kind == 1) pNow = x; }
+            const double a = (std::clamp ((double) pNow, -1.0, 1.0) + 1.0) * ls::kPi * 0.25;
+            const double tgl = audible ? gNow * std::cos (a) * 1.41421356237 * 0.70710678118 : 0.0, tgr = audible ? gNow * std::sin (a) * 1.41421356237 * 0.70710678118 : 0.0;
             auto& s = sm[ti];
             if (! s.init) { s.gl = tgl; s.gr = tgr; s.init = true; }
             float pk = 0;
