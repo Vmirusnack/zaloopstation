@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.10 (2026-12-08)
+
+### Sound engine
+- **The Wavetable synth's own effect rack plays in the native engine** (desktop and Android). Its eight slots (Distortion, Chorus, Flanger, Phaser, Delay, Reverb, EQ, Filter), each with its own LFO (sine, triangle, saw, square; free or tempo-synced), run in the engine right after the voices, so a Wavetable track with effects no longer has to stay in the page. Each effect was compared with the page's own Web Audio nodes in Chromium: EQ, Filter, Delay (also ping-pong and its feedback loop timing), Reverb, Phaser and Flanger match to better than -45 dB, Chorus and Distortion to about -30 dB; the saw and square LFO shapes follow Chromium's band-limited oscillators.
+- **A track whose rack has an active Compressor slot still plays in the page** (the page's compressor is a Web Audio node with no exact twin yet). On an older engine any active slot keeps the track in the page, as before.
+- The convolution reverb code is shared between Rumble and the rack's Reverb.
+
 ## 1.2.9 (2026-12-07)
 
 ### Page freezes

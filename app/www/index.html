@@ -6597,6 +6597,7 @@ function wfxDispose(t){
 }
 /* parameter change from the UI: no rebuild, the live nodes follow */
 function wfxSet(t,i){
+  if(typeof EB!=='undefined')EB.dirty=true;   // the engine plays the rack too
   const rk=t.ch&&t.ch.wfx,s=rk&&rk.slots[i];if(!s)return;
   wfxNorm(s.sl);s.apply(false,S.bpm);
 }
@@ -9494,7 +9495,7 @@ EB.avail=()=>!!(window.loopEngine&&window.loopEngine.available);
 EB.useAll=(()=>{try{return localStorage.getItem('loopstudio.nativeall')!=='0'}catch(e){return true}})();   // desktop app: play every supported track in the native engine
 EB.frozen=new Set();   // while playing: the instrument tracks that were handed to the engine when play started (the rest stays in the page)
 EB.fxDefault=['eq','comp','delay','limiter','filter','reverb','chorus','phaser','trem','dist'];   // what an engine without a list in its hello can run
-EB.fullInfo={inst:['kick','drums','hard','synth','bass','pad','keys','sfx','wt','kickpk','kbs'],fx:['eq','comp','delay','limiter','filter','reverb','chorus','phaser','trem','dist','ott','ladder','hdist','rumble','proq','keyharm'],sc:true};
+EB.fullInfo={inst:['kick','drums','hard','synth','bass','pad','keys','sfx','wt','kickpk','kbs'],fx:['eq','comp','delay','limiter','filter','reverb','chorus','phaser','trem','dist','ott','ladder','hdist','rumble','proq','keyharm'],sc:true,wtfx:true};
 // will the engine play this track? Before its hello arrives, assume the engine of this version (a track that turns out not to be played there gets its inserts built when it is first played by the page)
 EB.skipPage=t=>{
   try{if(!t.type||t.type==='ls'||t.type==='audio'||t.frz||EB.offline()||!EB.avail()||!EB.useAll)return false;
@@ -9508,7 +9509,9 @@ EB.fxOk=t=>{const ok=new Set((EB.info&&EB.info.fx)||EB.fxDefault),sc=!!(EB.info&
   return (t.fx||[]).every(f=>f.on===false||(ok.has(f.type)&&(!(f.type==='comp'&&f.p&&f.p.sidechain)||(sc&&!f.p.scl&&S.tracks.some(y=>String(y.id)===String(f.p.sidechain))))))};   // a track with an effect the engine lacks stays in the page, so nothing is lost
 EB.instDefault=['kick','drums','hard'];   // what engines before the basic instruments could play (their hello has no "inst" list)
 EB.instKnown=ty=>new Set((EB.info&&EB.info.inst)||EB.instDefault).has(ty);
-EB.wtPlain=t=>typeof wfxList==='function'&&wfxList(t).every(sl=>!sl||!sl.ty||!sl.on);   // the synth's own FX rack (8 slots) is not in the engine yet: a Wavetable track with an active slot stays in the page
+EB.wtPlain=t=>typeof wfxList==='function'&&wfxList(t).every(sl=>!sl||!sl.ty||!sl.on||(!!(EB.info&&EB.info.wtfx)&&sl.ty!=='comp'));   // the synth's own FX rack (8 slots) is in the engine except the compressor: a Wavetable track with an active compressor slot (or on an older engine any slot) stays in the page
+// the rack's slots as the engine reads them: type, on, the effect's parameters and the slot's LFO (a compressor slot and empty ones are left out)
+EB.wtFx=t=>wfxList(t).map(sl=>{if(!sl||!sl.ty||!sl.on||sl.ty==='comp'||!WFX[sl.ty])return {};wfxNorm(sl);return {ty:sl.ty,on:true,p:Object.assign({},sl.p),m:{d:sl.m.d|0,sh:sl.m.sh|0,rate:sl.m.rate,sync:!!sl.m.sync,div:sl.m.div|0,a:sl.m.a}}})
 EB.hasAuto=o=>!!(o&&o.auto&&Object.values(o.auto).some(a=>a&&a.length));   // automation lanes (volume, pan, plug-in knobs) are played by the page only: the engine has no automation yet
 EB.autoOk=t=>true;   // automation lanes go to the engine with the track (EB.lanes)
 // the track's automation in the engine's terms: values in the parameter's own units (fader gain, pan, a plug-in knob); a lane being recorded right now stays with the live fader
@@ -9558,7 +9561,7 @@ EB.instParams=t=>{
   if(t.type==='kick'){const k=kickP(t),o={};['punch','sweep','len','click','tail','tlen','tune','drive','clip','mode'].forEach(x=>o[x]=k[x]);return o}
   if(t.type==='hard')return Object.assign({},hardP(t));
   if(t.type==='sfx')return Object.assign({},SFX_DEF,t.sx||{});
-  if(t.type==='wt'){const w=WTP(t);return {cfg:wtCfg(t),drive:w.drive||0,clip:w.clip||0,mode:w.mode||'tanh'}}
+  if(t.type==='wt'){const w=WTP(t);return {cfg:Object.assign(wtCfg(t),{fx:EB.wtFx(t)}),drive:w.drive||0,clip:w.clip||0,mode:w.mode||'tanh'}}
   if(t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys')return {wave:t.wave||'sawtooth',cutoff:t.cutoff==null?.5:t.cutoff,rel:t.rel==null?.25:t.rel};
   return {kit:t.kit||''};
 };

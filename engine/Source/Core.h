@@ -308,7 +308,7 @@ public:
             if (t.inst.type != InstType::None)
             {
                 std::shared_ptr<Inst> in; auto it = instPool.find (t.id);
-                if (it != instPool.end() && it->second.first == t.inst.type) in = it->second.second; else in = makeInst (t.inst.type, sr);
+                if (it != instPool.end() && it->second.first == t.inst.type) in = it->second.second; else { in = makeInst (t.inst.type, sr); in->warm (pl->proj.tracks[(size_t) i].inst); }
                 nextInst[t.id] = { t.inst.type, in }; pl->inst[(size_t) i] = in;
             }
             for (const auto& sd : t.sends)

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -105,7 +106,7 @@ inline double qLpWeb (double db) { return std::max (0.05, std::pow (10.0, db / 2
 
 struct Biquad
 {
-    enum Kind { LP, HP, BP, Peak, LowShelf, HighShelf, Notch };
+    enum Kind { LP, HP, BP, Peak, LowShelf, HighShelf, Notch, AP };
     double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] { 0, 0 }, z2[2] { 0, 0 };
     void set (Kind k, double sr, double f, double q, double gdb = 0)
     {
@@ -118,6 +119,7 @@ struct Biquad
             case HP: B0 = (1 + c) / 2; B1 = -(1 + c); B2 = B0; A0 = 1 + al; A1 = -2 * c; A2 = 1 - al; break;
             case BP: B0 = al; B1 = 0; B2 = -al; A0 = 1 + al; A1 = -2 * c; A2 = 1 - al; break;
             case Notch: B0 = 1; B1 = -2 * c; B2 = 1; A0 = 1 + al; A1 = -2 * c; A2 = 1 - al; break;
+            case AP: B0 = 1 - al; B1 = -2 * c; B2 = 1 + al; A0 = 1 + al; A1 = -2 * c; A2 = 1 - al; break;
             case Peak: B0 = 1 + al * A; B1 = -2 * c; B2 = 1 - al * A; A0 = 1 + al / A; A1 = -2 * c; A2 = 1 - al / A; break;
             case LowShelf: { const double t = 2 * std::sqrt (A) * al;
                 B0 = A * ((A + 1) - (A - 1) * c + t); B1 = 2 * A * ((A - 1) - (A + 1) * c); B2 = A * ((A + 1) - (A - 1) * c - t);
@@ -616,57 +618,46 @@ private:
 };
 
 
-// ---- Rumble: the kick goes through a noise reverb, a low cut, a tuned resonance, a low-pass, saturation and a compressor keyed by the dry signal --------------
-// The reverb is a convolution with a decaying noise impulse response (like the page's ConvolverNode): the first 256 taps run directly (no latency), the rest in
-// 256-sample FFT partitions. A new decay builds the next impulse response a few partitions per block, so the audio thread never stalls, then swaps it in.
-// The saturation is not oversampled: it sits after a low-pass of 500 Hz or less and before another of 1.5 kHz or less, so aliasing is far below audibility.
-class RumbleFx : public Fx
+// ---- partitioned convolution (the engine's ConvolverNode): the first 256 taps run directly (no latency), the rest in 256-sample FFT partitions ------------
+// A new impulse response is built a few partitions per call, so the audio thread never stalls, and then swapped in. The impulse response is normalised the way
+// Chromium's ConvolverNode does it: by its RMS power and a calibration constant that depends on the sample rate. Two channels, each convolved with its own response.
+class PartConv
 {
 public:
-    void prepare (double s) override
+    static constexpr int kB = 256, FN = 512, kNB = 257, kCh = 512;
+    using Gen = std::function<double (int ch, int i)>;      // impulse response sample i of channel ch; called in rising i for each channel
+    void prepare (double s, double maxSec)
     {
-        sr = s; fft.init (FN); comp = std::make_shared<CompFx>(); comp->prepare (s);
-        fdlN = (int) std::ceil (kMaxSec * sr / kB) + 3;
+        sr = s; fft.init (FN); fdlN = (int) std::ceil (maxSec * sr / kB) + 3;
         for (auto& c : ch) { c.fre.assign ((size_t) fdlN * kNB, 0.0f); c.fim.assign ((size_t) fdlN * kNB, 0.0f); c.hist.assign (kB, 0.0f); c.tail.assign (kB, 0.0f); c.ovl.assign (kB, 0.0f); c.inb.assign (kB, 0.0f); c.fill = 0; c.blk = 0; }
-        cur.reset(); bld.reset(); curSz = 0; accRe.assign (kNB, 0.0f); accIm.assign (kNB, 0.0f); zr.assign (FN, 0.0f); zi.assign (FN, 0.0f);
-        scr.assign ((size_t) kCh + kB, 0.0f); dl.assign ((size_t) kCh, 0.0f); dr.assign ((size_t) kCh, 0.0f); wl.assign ((size_t) kCh, 0.0f); wr.assign ((size_t) kCh, 0.0f);
+        cur.reset(); bld.reset(); curTag = 0; accRe.assign (kNB, 0.0f); accIm.assign (kNB, 0.0f); zr.assign (FN, 0.0f); zi.assign (FN, 0.0f); scr.assign ((size_t) kCh + kB, 0.0f);
     }
-    uint32_t seedAdd = 0;      // changes the noise of the impulse response (tests average over several)
-    void warm (const FxSpec& p) override { if (cur) return; startBuild (p.v[1]); while (bld && ! done_) stepBuild (1 << 20); finishBuild(); }
-    void process (float* L, float* R, int n, const FxSpec& p) override
+    bool has() const { return cur != nullptr; }
+    bool building() const { return bld != nullptr; }
+    double tag() const { return curTag; }          // the value given to start() for the response that is playing now
+    double scale() const { return cur->scale; }
+    void start (int n, double tg, Gen g)
     {
-        if (! cur) { startBuild (p.v[1]); while (bld && ! done_) stepBuild (1 << 20); finishBuild(); }
-        else
+        bld = std::make_unique<Bld>(); bld->tag = tg; bld->n = std::max (1, n); bld->gen = std::move (g); bld->ir.K = (bld->n + kB - 1) / kB;
+        for (int c = 0; c < 2; ++c) { bld->ir.hre[c].assign ((size_t) bld->ir.K * kNB, 0.0f); bld->ir.him[c].assign ((size_t) bld->ir.K * kNB, 0.0f); bld->ir.head[c].assign (kB, 0.0f); }
+    }
+    // builds up to maxParts partitions; swaps the finished response in
+    void step (int maxParts) { if (bld) { stepBuild (maxParts); finish(); } }
+    void buildNow (int n, double tg, Gen g) { start (n, tg, std::move (g)); while (bld) step (1 << 20); }
+    // one channel: y = x convolved, for m <= kCh samples
+    void conv (int c, const float* x, float* y, int m)
+    {
+        Chan& C = ch[c]; const IR& R = *cur; const float* h = R.head[c].data();
+        std::copy (C.hist.begin(), C.hist.begin() + (kB - 1), scr.begin()); std::copy (x, x + m, scr.begin() + (kB - 1));
+        for (int i = 0; i < m; ++i) { const float* sp = scr.data() + i; float a = 0; for (int j = 0; j < kB; ++j) a += h[j] * sp[j]; y[i] = a; }
+        std::copy (scr.begin() + m, scr.begin() + m + (kB - 1), C.hist.begin());
+        for (int i = 0; i < m; ++i)
         {
-            if (bld) { stepBuild (16); finishBuild(); }
-            else if (std::fabs (p.v[1] - curSz) / curSz > 0.04) startBuild (p.v[1]);
-        }
-        if (changed (p))
-        {
-            hp.set (Biquad::HP, sr, p.v[5], qLpWeb (0.7)); pk.set (Biquad::Peak, sr, p.v[2], 4.0, p.v[3]); lp.set (Biquad::LP, sr, p.v[4], qLpWeb (0.7)); lp2.set (Biquad::LP, sr, p.v[4] * 3.0, qLpWeb (0.5));
-            pre = dbToLin (p.v[6]); post = dbToLin (-p.v[6] * 0.45); amount = p.v[0];
-            cs.init (FxType::Comp); cs.v[0] = p.v[7]; cs.v[1] = 14; cs.v[2] = 2; cs.v[4] = 0.3f; cs.v[5] = p.v[8]; cs.v[8] = 8;
-        }
-        for (int off = 0; off < n; off += kCh)
-        {
-            const int m = std::min (kCh, n - off); float* l = L + off; float* r = R + off;
-            std::copy (l, l + m, dl.begin()); std::copy (r, r + m, dr.begin());
-            conv (0, dl.data(), wl.data(), m); conv (1, dr.data(), wr.data(), m);
-            const double sc = cur->scale;
-            for (int i = 0; i < m; ++i)
-                for (int c = 0; c < 2; ++c)
-                {
-                    float& w = c == 0 ? wl[(size_t) i] : wr[(size_t) i];
-                    double x = hp.run (c, (double) w * sc); x = pk.run (c, x); x = lp.run (c, x);
-                    x = std::tanh (2.0 * std::max (-1.0, std::min (1.0, x * pre))) * post;      // the page's curve: tanh(2x) on [-1, 1]
-                    w = (float) lp2.run (c, x);
-                }
-            comp->processKey (wl.data(), wr.data(), dl.data(), dr.data(), m, cs);
-            for (int i = 0; i < m; ++i) { l[i] = dl[(size_t) i] + wl[(size_t) i] * (float) amount; r[i] = dr[(size_t) i] + wr[(size_t) i] * (float) amount; }
+            y[i] += C.tail[(size_t) C.fill]; C.inb[(size_t) C.fill] = x[i];
+            if (++C.fill == kB) { blockEnd (c); C.fill = 0; }
         }
     }
 private:
-    static constexpr int kB = 256, FN = 512, kNB = 257, kCh = 512; static constexpr double kMaxSec = 4.0;
     struct FftF
     {
         int n = 0, lg = 0; std::vector<float> c, s; std::vector<int> rev;
@@ -695,16 +686,9 @@ private:
         }
     };
     struct IR { int K = 0; double scale = 1; std::vector<float> hre[2], him[2], head[2]; };      // head: the first kB taps reversed, for the direct part
-    struct Bld { IR ir; int n = 0, part = 0; double sumSq = 0; uint32_t seed[2] { 0x9E3779B1u, 0x85EBCA6Bu }; double sec = 0; };
+    struct Bld { IR ir; int n = 0, part = 0; double sumSq = 0, tag = 0; Gen gen; bool done = false; };
     struct Chan { std::vector<float> fre, fim, hist, tail, ovl, inb; int fill = 0; int blk = 0; };
 
-    void startBuild (double sec)
-    {
-        sec = std::max (0.3, std::min ((double) kMaxSec, sec));
-        bld = std::make_unique<Bld>(); bld->sec = sec; bld->n = std::max (1, (int) std::floor (sr * sec)); bld->ir.K = (bld->n + kB - 1) / kB; bld->seed[0] ^= seedAdd * 2654435761u; bld->seed[1] ^= seedAdd * 40503u + seedAdd;
-        for (int c = 0; c < 2; ++c) { bld->ir.hre[c].assign ((size_t) bld->ir.K * kNB, 0.0f); bld->ir.him[c].assign ((size_t) bld->ir.K * kNB, 0.0f); bld->ir.head[c].assign (kB, 0.0f); }
-    }
-    static double rnd (uint32_t& s) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return (double) s / 2147483648.0 - 1.0; }
     void stepBuild (int maxParts)
     {
         Bld& b = *bld; std::vector<float> re (FN), im (FN);
@@ -715,7 +699,7 @@ private:
                 for (int j = 0; j < kB; ++j)
                 {
                     const int i = b.part * kB + j; if (i >= b.n) break;
-                    const double e = 1.0 - (double) i / b.n, x = rnd (b.seed[c]) * e * e * e; b.sumSq += x * x; re[(size_t) j] = (float) x;
+                    const double x = b.gen (c, i); b.sumSq += x * x; re[(size_t) j] = (float) x;
                 }
                 if (b.part == 0) { for (int j = 0; j < kB; ++j) b.ir.head[c][(size_t) (kB - 1 - j)] = re[(size_t) j]; continue; }
                 fft.run (re.data(), im.data(), false);
@@ -724,24 +708,10 @@ private:
         if (b.part >= b.ir.K)
         {   // Chromium's ConvolverNode normalises the impulse response by its RMS power and a calibration constant that depends on the sample rate
             double power = std::sqrt (b.sumSq / (2.0 * b.n)); if (! std::isfinite (power) || power < 0.000125) power = 0.000125;
-            b.ir.scale = 0.00125 * (44100.0 / sr) / power; done_ = true;
+            b.ir.scale = 0.00125 * (44100.0 / sr) / power; b.done = true;
         }
     }
-    void finishBuild() { if (bld && done_) { cur = std::make_shared<IR> (std::move (bld->ir)); curSz = bld->sec; bld.reset(); done_ = false; } }
-
-    // one channel: direct part on the first kB taps + the FFT partitions of the rest
-    void conv (int c, const float* x, float* y, int m)
-    {
-        Chan& C = ch[c]; const IR& R = *cur; const float* h = R.head[c].data();
-        std::copy (C.hist.begin(), C.hist.begin() + (kB - 1), scr.begin()); std::copy (x, x + m, scr.begin() + (kB - 1));
-        for (int i = 0; i < m; ++i) { const float* s = scr.data() + i; float a = 0; for (int j = 0; j < kB; ++j) a += h[j] * s[j]; y[i] = a; }
-        std::copy (scr.begin() + m, scr.begin() + m + (kB - 1), C.hist.begin());
-        for (int i = 0; i < m; ++i)
-        {
-            y[i] += C.tail[(size_t) C.fill]; C.inb[(size_t) C.fill] = x[i];
-            if (++C.fill == kB) { blockEnd (c); C.fill = 0; }
-        }
-    }
+    void finish() { if (bld && bld->done) { cur = std::make_shared<IR> (std::move (bld->ir)); curTag = bld->tag; bld.reset(); } }
     void blockEnd (int c)
     {
         Chan& C = ch[c]; const IR& R = *cur; float* re = zr.data(); float* im = zi.data();
@@ -763,9 +733,65 @@ private:
         for (int i = 0; i < kB; ++i) { C.tail[(size_t) i] = re[i] + C.ovl[(size_t) i]; C.ovl[(size_t) i] = re[kB + i]; }
         ++C.blk;
     }
+    double sr = 48000, curTag = 0; int fdlN = 1;
+    FftF fft; Chan ch[2]; std::shared_ptr<const IR> cur; std::unique_ptr<Bld> bld; std::vector<float> accRe, accIm, zr, zi, scr;
+};
 
-    FftF fft; Chan ch[2]; std::shared_ptr<const IR> cur; std::unique_ptr<Bld> bld; bool done_ = false; double curSz = 0; int fdlN = 1;
-    std::vector<float> accRe, accIm, zr, zi, scr, dl, dr, wl, wr;
+// ---- Rumble: the kick goes through a noise reverb, a low cut, a tuned resonance, a low-pass, saturation and a compressor keyed by the dry signal --------------
+// The reverb is a convolution with a decaying noise impulse response (like the page's ConvolverNode), see PartConv.
+// The saturation is not oversampled: it sits after a low-pass of 500 Hz or less and before another of 1.5 kHz or less, so aliasing is far below audibility.
+class RumbleFx : public Fx
+{
+public:
+    void prepare (double s) override
+    {
+        sr = s; cv.prepare (s, kMaxSec); comp = std::make_shared<CompFx>(); comp->prepare (s);
+        dl.assign ((size_t) kCh, 0.0f); dr.assign ((size_t) kCh, 0.0f); wl.assign ((size_t) kCh, 0.0f); wr.assign ((size_t) kCh, 0.0f);
+    }
+    uint32_t seedAdd = 0;      // changes the noise of the impulse response (tests average over several)
+    void warm (const FxSpec& p) override { if (! cv.has()) build (p.v[1], true); }
+    void process (float* L, float* R, int n, const FxSpec& p) override
+    {
+        if (! cv.has()) build (p.v[1], true);
+        else
+        {
+            if (cv.building()) cv.step (16);
+            else if (std::fabs (p.v[1] - cv.tag()) / cv.tag() > 0.04) build (p.v[1], false);
+        }
+        if (changed (p))
+        {
+            hp.set (Biquad::HP, sr, p.v[5], qLpWeb (0.7)); pk.set (Biquad::Peak, sr, p.v[2], 4.0, p.v[3]); lp.set (Biquad::LP, sr, p.v[4], qLpWeb (0.7)); lp2.set (Biquad::LP, sr, p.v[4] * 3.0, qLpWeb (0.5));
+            pre = dbToLin (p.v[6]); post = dbToLin (-p.v[6] * 0.45); amount = p.v[0];
+            cs.init (FxType::Comp); cs.v[0] = p.v[7]; cs.v[1] = 14; cs.v[2] = 2; cs.v[4] = 0.3f; cs.v[5] = p.v[8]; cs.v[8] = 8;
+        }
+        for (int off = 0; off < n; off += kCh)
+        {
+            const int m = std::min (kCh, n - off); float* l = L + off; float* r = R + off;
+            std::copy (l, l + m, dl.begin()); std::copy (r, r + m, dr.begin());
+            cv.conv (0, dl.data(), wl.data(), m); cv.conv (1, dr.data(), wr.data(), m);
+            const double sc = cv.scale();
+            for (int i = 0; i < m; ++i)
+                for (int c = 0; c < 2; ++c)
+                {
+                    float& w = c == 0 ? wl[(size_t) i] : wr[(size_t) i];
+                    double x = hp.run (c, (double) w * sc); x = pk.run (c, x); x = lp.run (c, x);
+                    x = std::tanh (2.0 * std::max (-1.0, std::min (1.0, x * pre))) * post;      // the page's curve: tanh(2x) on [-1, 1]
+                    w = (float) lp2.run (c, x);
+                }
+            comp->processKey (wl.data(), wr.data(), dl.data(), dr.data(), m, cs);
+            for (int i = 0; i < m; ++i) { l[i] = dl[(size_t) i] + wl[(size_t) i] * (float) amount; r[i] = dr[(size_t) i] + wr[(size_t) i] * (float) amount; }
+        }
+    }
+private:
+    static constexpr int kCh = PartConv::kCh; static constexpr double kMaxSec = 4.0;
+    void build (double sec, bool now)
+    {
+        sec = std::max (0.3, std::min (kMaxSec, sec)); const int n = std::max (1, (int) std::floor (sr * sec));
+        auto seed = std::make_shared<std::array<uint32_t, 2>> (std::array<uint32_t, 2> { 0x9E3779B1u ^ (seedAdd * 2654435761u), 0x85EBCA6Bu ^ (seedAdd * 40503u + seedAdd) });
+        auto gen = [seed, n] (int c, int i) { uint32_t& s = (*seed)[(size_t) c]; s ^= s << 13; s ^= s >> 17; s ^= s << 5; const double e = 1.0 - (double) i / n; return ((double) s / 2147483648.0 - 1.0) * e * e * e; };
+        if (now) cv.buildNow (n, sec, gen); else cv.start (n, sec, gen);
+    }
+    PartConv cv; std::vector<float> dl, dr, wl, wr;
     Biquad hp, pk, lp, lp2; double pre = 1, post = 1, amount = 0; std::shared_ptr<CompFx> comp; FxSpec cs;
 };
 

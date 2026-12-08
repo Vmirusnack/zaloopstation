@@ -1,5 +1,5 @@
 // Tests for the built-in instruments (kick, drums, hard synth) and the oversampled shaper.
-#include "../Source/Inst.h"
+#include "../Source/Host.h"
 #include <cstdio>
 #include <functional>
 using namespace le;
@@ -221,6 +221,56 @@ int main()
         InstSpec fx = p; fx.v[1] = 7; auto d = play (fx, 53).first; check (std::fabs (zcFreq (d, 100, 9600) - 150.0) < 5.0, "kick builder: a fixed root ignores the note");
         check (peak (a, 24500, 30000) < 1e-6, "kick builder: it ends with its sample");
         auto r = play (p, 53).second; check (std::fabs (r[1000] - a[1000]) < 1e-6, "kick builder: mono sample on both channels");
+    }
+    // Wavetable synth FX rack: every effect measured against what Chromium does with the page's own nodes (see CHANGELOG 1.2.10 for the comparison)
+    {
+        auto cfgOf = [] (const char* slot) { le::Json j; le::JsonParser::parse (std::string ("{\"bpm\":120,\"fx\":[") + slot + "]}", j); return wtCfgFromJson (j); };
+        auto runRack = [&] (const char* slot, std::vector<float>& L, std::vector<float>& R)
+        {
+            auto cfg = cfgOf (slot); WtRack rk; rk.prepare (SR); rk.warm (*cfg);
+            for (size_t i = 0; i < L.size(); i += 128) { const int m = (int) std::min<size_t> (128, L.size() - i); rk.process (L.data() + i, R.data() + i, m, *cfg); }
+        };
+        auto tone = [&] (double f, double amp, int n) { std::vector<float> v ((size_t) n); for (int i = 0; i < n; ++i) v[(size_t) i] = (float) (amp * std::sin (6.283185307179586 * f * i / SR)); return v; };
+        auto imp = [&] (int n) { std::vector<float> v ((size_t) n, 0.0f); v[2400] = 0.8f; return v; };
+        // delay: the first echo comes one delay time later at sin(mix) of the input; the feedback loop takes one render quantum (128 samples) more per round
+        { auto L = imp (60000), R = L; runRack (R"({"ty":"delay","on":true,"p":{"sync":0,"time":250,"fb":0.5,"tone":4000,"pp":0,"mix":0.5}})", L, R);
+          check (std::fabs (L[2400] - 0.566f) < 0.002f && std::fabs (L[14400] - 0.566f) < 0.002f, "wt rack delay: dry and first echo at 0.566 (mix 0.5), 250 ms apart");
+          int pk = 0; for (int i = 26000; i < 27000; ++i) if (L[(size_t) i] > L[(size_t) pk] || pk == 0) pk = i;
+          check (pk >= 26529 && pk <= 26531, "wt rack delay: the feedback echo is one render quantum late (like Web Audio's loop)"); }
+        // ping-pong sends the echo to the other side: a left impulse comes back left, right
+        { auto L = imp (60000), R = std::vector<float> (60000, 0.0f); runRack (R"({"ty":"delay","on":true,"p":{"sync":1,"div":5,"fb":0.4,"tone":6000,"pp":1,"mix":0.3}})", L, R);
+          check (std::fabs (L[2400 + 11] ) < 1.0f && peak (R, 20000, 30000) > 0.02 && peak (L, 14000, 15000) > 0.05, "wt rack delay: ping-pong sends the repeats across"); }
+        // filter: 24 dB low-pass at 1.5 kHz
+        { auto L = tone (6000, 0.3, 24000), R = L, L2 = tone (200, 0.3, 24000), R2 = L2; const char* f = R"({"ty":"filter","on":true,"p":{"ty":"lowpass","sl":24,"cut":1500,"q":1,"mix":1}})";
+          runRack (f, L, R); runRack (f, L2, R2);
+          check (rms (L, 12000, 24000) < 0.3 * 0.7071 * 0.03 && rms (L2, 12000, 24000) > 0.3 * 0.7071 * 0.95, "wt rack filter: 24 dB low-pass removes 6 kHz and keeps 200 Hz"); }
+        // distortion: a pure tone gets harmonics, and the output stays bounded
+        { auto L = tone (220, 0.3, 24000), R = L; runRack (R"({"ty":"dist","on":true,"p":{"ty":"hard","drive":0.8,"tone":15000,"out":0,"mix":1}})", L, R);
+          check (highEnergy (L, 12000, 4096, 500) > 1e-4 && peak (L, 0, 24000) < 1.5, "wt rack dist: odd harmonics appear, output bounded"); }
+        // reverb: a tail that fades, dry untouched at mix 0
+        { auto L = imp (96000), R = L; runRack (R"({"ty":"reverb","on":true,"p":{"size":2.2,"pre":15,"lc":120,"hc":9000,"mix":0.3}})", L, R);
+          const double e1 = rms (L, 8000, 24000), e2 = rms (L, 60000, 76000);
+          check (e1 > 0.0002 && e2 > 0 && e2 < e1 * 0.2 && finite (L, 4.0f), "wt rack reverb: a tail that decays");
+          auto A = imp (20000), B = A; runRack (R"({"ty":"reverb","on":true,"p":{"size":2.2,"pre":15,"lc":120,"hc":9000,"mix":0}})", A, B);
+          check (std::fabs (A[2400] - 0.8f) < 1e-5f && peak (A, 4000, 20000) < 1e-5, "wt rack reverb: mix 0 is the dry sound"); }
+        // eq, chorus, flanger, phaser: they change the sound and keep it finite; a compressor slot is left to the page (passes the sound unchanged)
+        { const char* slots[] { R"({"ty":"eq","on":true,"p":{"lg":0,"lf":90,"mg":12,"mf":1000,"mq":2,"hg":0,"hf":8000}})", R"({"ty":"chorus","on":true,"p":{}})", R"({"ty":"flanger","on":true,"p":{}})", R"({"ty":"phaser","on":true,"p":{}})" };
+          for (const char* sl : slots)
+          {
+              auto L = tone (1000, 0.2, 24000), R = L, L0 = L; runRack (sl, L, R);
+              double d = 0; for (size_t i = 12000; i < 24000; ++i) d += std::fabs (L[i] - L0[i]);
+              check (d > 1.0 && finite (L, 4.0f), "wt rack: the effect changes the sound and stays finite");
+          }
+          auto eq = tone (1000, 0.1, 24000), R = eq; runRack (slots[0], eq, R);
+          check (std::fabs (rms (eq, 12000, 24000) / (0.1 * 0.7071) - 3.98) < 0.1, "wt rack eq: +12 dB bell lifts 1 kHz by 12 dB");
+          auto c = tone (1000, 0.2, 24000), cr = c, c0 = c; runRack (R"({"ty":"comp","on":true,"p":{}})", c, cr);
+          check (c == c0, "wt rack: a compressor slot is not done here (the sound passes)");
+          auto o = tone (1000, 0.2, 24000), orr = o, o0 = o; runRack (R"({"ty":"filter","on":false,"p":{"ty":"lowpass","sl":24,"cut":200,"q":1,"mix":1}})", o, orr);
+          check (o == o0, "wt rack: an off slot passes the sound"); }
+        // the LFO: it moves the chosen parameter (a filter cutoff swept by a sine at 2 Hz changes the level over time)
+        { auto L = tone (1500, 0.3, 48000), R = L; runRack (R"({"ty":"filter","on":true,"p":{"ty":"lowpass","sl":12,"cut":1000,"q":1,"mix":1},"m":{"d":1,"sh":0,"rate":2,"sync":false,"div":4,"a":0.5}})", L, R);
+          double lo = 1e9, hi = 0; for (int i = 6000; i + 2400 < 48000; i += 2400) { const double r = rms (L, i, i + 2400); lo = std::min (lo, r); hi = std::max (hi, r); }
+          check (hi > lo * 2.0, "wt rack lfo: a cutoff sweep makes the level breathe"); }
     }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;

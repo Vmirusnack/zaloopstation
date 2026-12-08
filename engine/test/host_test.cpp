@@ -116,6 +116,21 @@ int main()
         { le::Host h; h.renderer.prepare (48000, 512); h.handle (proj);
           const auto e1 = h.handle ("{\"cmd\":\"wttable\",\"track\":7,\"slot\":5,\"data\":\"" + data + "\"}"), e2 = h.handle ("{\"cmd\":\"wttable\",\"track\":7,\"slot\":0,\"data\":\"!!!\"}");
           CHECK (e1.find ("\"error\":\"bad") != std::string::npos && e2.find ("\"error\":\"bad") != std::string::npos, "wttable rejects a bad slot and bad data"); }
+        // the rack from the page's JSON: announced in hello, a 120 Hz low-pass slot darkens the saw, an empty rack changes nothing
+        {
+            auto withFx = [&] (const std::string& slots)
+            {
+                std::string pr = proj; const std::string key = "\"vox\":4}"; const size_t at = pr.find (key); CHECK (at != std::string::npos, "wt project text found");
+                pr.replace (at, key.size(), "\"vox\":4,\"fx\":[" + slots + "]}");
+                le::Host h; h.renderer.prepare (48000, 512); h.handle (pr); h.handle ("{\"cmd\":\"wttable\",\"track\":7,\"slot\":0,\"data\":\"" + data + "\"}");
+                h.handle ("{\"cmd\":\"seek\",\"beats\":0}"); h.handle ("{\"cmd\":\"play\"}");
+                std::vector<float> L, R; render (h, 100, 256, L, R); return rms (L, 3000, 20000);
+            };
+            const double plain = withFx (""), dark = withFx ("{\"ty\":\"filter\",\"on\":true,\"p\":{\"ty\":\"lowpass\",\"sl\":24,\"cut\":120,\"q\":1,\"mix\":1},\"m\":{\"d\":0,\"sh\":0,\"rate\":1,\"sync\":false,\"div\":4,\"a\":0.5}}");
+            CHECK (plain > 0.02 && dark < plain * 0.7 && dark > 0.0, "wt track: a filter slot in the rack changes the sound");
+            CHECK (std::fabs (withFx ("{\"ty\":\"comp\",\"on\":true,\"p\":{}},{\"ty\":\"nonsense\",\"on\":true}") - plain) < 1e-9, "wt track: a compressor slot and an unknown one are passed over");
+            le::Host h; CHECK (h.handle ("{\"cmd\":\"hello\"}").find ("\"wtfx\":true") != std::string::npos, "hello announces the wavetable effect rack");
+        }
     }
     // 8. Rumble insert from the page's JSON: announced in hello, builds its reverb ahead and sounds on a kick
     {

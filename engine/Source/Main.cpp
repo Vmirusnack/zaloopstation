@@ -228,7 +228,7 @@ private:
             {
                 auto* d = app.dm.getCurrentAudioDevice();
                 send (obj ({ { "t", "hello" }, { "engine", "LoopEngine" }, { "version", kVersion },
-                             { "device", d ? d->getName() : juce::String() }, { "threads", app.renderer.threads() }, { "fx", fxNamesVar() }, { "inst", instNamesVar() }, { "sc", true }, { "sampleRate", d ? d->getCurrentSampleRate() : 0.0 },
+                             { "device", d ? d->getName() : juce::String() }, { "threads", app.renderer.threads() }, { "fx", fxNamesVar() }, { "inst", instNamesVar() }, { "sc", true }, { "wtfx", true }, { "sampleRate", d ? d->getCurrentSampleRate() : 0.0 },
                              { "buffer", d ? d->getCurrentBufferSizeSamples() : 0 }, { "latencyMs", d ? 1000.0 * d->getOutputLatencyInSamples() / std::max (1.0, d->getCurrentSampleRate()) : 0.0 } }));
             }
             else if (cmd == "project")

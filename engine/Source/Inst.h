@@ -36,6 +36,40 @@ inline const std::vector<std::string>& instSupported() { static const std::vecto
 
 // ---- Wavetable synth data: the patch and the mip-mapped tables (same layout as the page's ls-wt worklet) ----
 struct WtOsc { int on = 0; double pos = 0, tr = 0, lvl = 0.8, pan = 0; int uni = 1; double det = 0.25, bl = 0.75, wid = 0.7, ph = 0, rnd = 1; int wm = 0; double wa = 0; };
+// ---- the Wavetable synth's own effect rack: eight serial slots, each an effect with its own LFO (the page's wfx*) ----
+// Types: 1 dist, 2 chorus, 3 flanger, 4 phaser, 5 delay, 6 reverb, 7 eq, 8 filter, 9 compressor (the compressor stays in the page: its Web Audio node has no exact twin here).
+// A slot's parameters sit in p[] in the order of its definition; options (dist type, filter type and slope, delay mode and division) are stored as numbers.
+struct WfxDef { const char* name; int n; const char* keys[8]; double def[8]; int opt; };       // opt: bit mask of the parameters that are options
+inline const WfxDef& wfxDef (int ty)
+{
+    static const WfxDef D[10] {
+        { "", 0, {}, {}, 0 },
+        { "dist", 5, { "ty", "drive", "tone", "out", "mix" }, { 0, .5, 12000, 0, 1 }, 1 },
+        { "chorus", 4, { "rate", "depth", "delay", "mix" }, { .6, .5, 14, .5 }, 0 },
+        { "flanger", 5, { "rate", "depth", "delay", "fb", "mix" }, { .25, .6, 5, .55, .5 }, 0 },
+        { "phaser", 5, { "rate", "depth", "center", "q", "mix" }, { .4, .6, 900, 1.5, .5 }, 0 },
+        { "delay", 7, { "sync", "time", "div", "fb", "tone", "pp", "mix" }, { 1, 330, 5, .4, 6000, 1, .3 }, 1 | 4 },
+        { "reverb", 5, { "size", "pre", "lc", "hc", "mix" }, { 2.2, 15, 120, 9000, .3 }, 0 },
+        { "eq", 7, { "lg", "lf", "mg", "mf", "mq", "hg", "hf" }, { 0, 90, 0, 1000, 1, 0, 8000 }, 0 },
+        { "filter", 5, { "ty", "sl", "cut", "q", "mix" }, { 0, 24, 2000, .9, 1 }, 1 | 2 },
+        { "comp", 6, { "thr", "ratio", "atk", "rel", "mk", "mix" }, { -20, 4, 8, 140, 4, 1 }, 0 } };
+    return D[ty < 0 || ty > 9 ? 0 : ty];
+}
+inline int wfxTypeByName (const std::string& n) { for (int t = 1; t <= 9; ++t) if (n == wfxDef (t).name) return t; return 0; }
+// the index of an option given by name ("soft", "lowpass"...), -1 when it is not one
+inline int wfxOptByName (int ty, int param, const std::string& n)
+{
+    static const char* dist[] { "soft", "hard", "tube", "fold" }; static const char* flt[] { "lowpass", "highpass", "bandpass", "notch" };
+    const char** l = ty == 1 && param == 0 ? dist : ty == 8 && param == 0 ? flt : nullptr; if (l == nullptr) return -1;
+    for (int i = 0; i < 4; ++i) if (n == l[i]) return i;
+    return -1;
+}
+struct WfxSlot
+{
+    int ty = 0; bool on = true; double p[8] {}; int d = 0, sh = 0, sync = 0, div = 4; double rate = 1, a = 0.5;      // d: which parameter the LFO moves (0 none, else the index in the effect's list of destinations)
+    void init (int t) { ty = t; const WfxDef& f = wfxDef (t); for (int i = 0; i < 8; ++i) p[i] = i < f.n ? f.def[i] : 0; }
+};
+
 struct WtCfg
 {
     WtOsc a, b; double subLvl = 0; int subSh = 0; double subOct = -1, nz = 0;
@@ -44,6 +78,7 @@ struct WtCfg
     double l[3][4] { { 0, 2, 0, 4 }, { 1, 0.5, 0, 4 }, { 4, 4, 1, 0.5 } };          // shape, rate, sync, beats
     int ms[8] {}, md[8] {}; double ma[8] {};                                         // modulation matrix: source, destination, amount
     double bpm = 120, root = 48, gain = 1.9, gl = 0, acc = 0; int vox = 8, fix = 0;
+    WfxSlot fx[8];                                                                   // the effect rack after the voices
 };
 struct WtTable
 {
@@ -127,7 +162,7 @@ public:
     void setCurve (float drive, float clip, int mode)
     {
         if (curveOk && drive == cd && clip == cc && mode == cm) return;
-        cd = drive; cc = clip; cm = mode; curveOk = true;
+        cd = drive; cc = clip; cm = mode; curveOk = true; cn = kN;
         passthrough = drive < 0.01f && clip < 0.01f;
         const float k = mode == 2 ? 1 + drive * 7 : 1 + drive * drive * 60, lim = 1 - clip * 0.5f, pre = 1 + clip * 1.5f;
         for (int i = 0; i < kN; ++i)
@@ -141,6 +176,12 @@ public:
             }
             curve[i] = y;
         }
+    }
+    // a curve given as points over [-1, 1] (like a WaveShaperNode's), n <= kN; id tells equal curves apart so they are not copied again
+    void setRaw (const float* c, int n, int id)
+    {
+        if (curveOk && cm == -100 - id && cn == n) return;
+        cm = -100 - id; cn = n; curveOk = true; passthrough = false; cd = cc = -1; for (int i = 0; i < n; ++i) curve[i] = c[i];
     }
     void process (float* x, int n, int ch)
     {
@@ -184,12 +225,14 @@ private:
     }
     float shape (float x) const
     {
-        const float p = (std::max (-1.0f, std::min (1.0f, x)) + 1.0f) * 0.5f * (kN - 1); const int i = (int) p; const float f = p - (float) i;
-        return i >= kN - 1 ? curve[kN - 1] : curve[i] * (1 - f) + curve[i + 1] * f;
+        const float p = (std::max (-1.0f, std::min (1.0f, x)) + 1.0f) * 0.5f * (cn - 1); const int i = (int) p; const float f = p - (float) i;
+        return i >= cn - 1 ? curve[cn - 1] : curve[i] * (1 - f) + curve[i + 1] * f;
     }
     double h[kTaps] {}, poly[4][kTaps / 4] {}; float curve[kN] {}; Ring up[2], down[2];
-    float cd = -1, cc = -1; int cm = -1; bool curveOk = false, passthrough = true;
+    float cd = -1, cc = -1; int cm = -1, cn = kN; bool curveOk = false, passthrough = true;
 };
+
+#include "WtRack.h"
 
 class Inst
 {
@@ -201,6 +244,7 @@ public:
     virtual void noteOff (int pitch) = 0;
     virtual void allOff() = 0;
     virtual void render (float* L, float* R, int n, const InstSpec& p) = 0;     // overwrites L and R
+    virtual void warm (const InstSpec& p) { (void) p; }                           // control thread, on a new instrument: get anything heavy ready before the first block
 protected:
     double sr = 48000;
 };
@@ -652,6 +696,8 @@ class WtInst : public Inst
 {
 public:
     WtInst() { for (auto& v : vs) v = Voice(); }
+    void prepare (double s) override { Inst::prepare (s); rack.prepare (s); }
+    void warm (const InstSpec& sp) override { if (sp.wt) rack.warm (*sp.wt); }
     void noteOn (int pitch, float vel, const InstSpec& sp) override
     {
         if (! sp.wt) return;
@@ -687,6 +733,7 @@ public:
             for (auto& v : vs) if (v.on) voiceBlock (v, c, L, R, i, sp);
             i += c;
         }
+        if (WtRack::anyActive (*sp.wt)) rack.process (L, R, n, *sp.wt);      // the effect rack sits between the voices and the drive stage
         shaper.setCurve (sp.v[0], sp.v[1], (int) sp.v[2]);
         shaper.process (L, n, 0); shaper.process (R, n, 1);
         for (int i = 0; i < n; ++i) { L[i] *= 0.5f; R[i] *= 0.5f; }     // the page's output gain after the shaper
@@ -846,7 +893,7 @@ private:
         const double* E1 = C.e[0];
         if ((v.es[0] == 3 && E1[3] < 1e-4) || (v.es[0] == 4 && v.el[0] < 1e-4) || (v.kill && v.el[0] < 1e-4)) v.on = false;
     }
-    Voice vs[16]; uint64_t serial = 0; uint32_t ns = 2463534242u; double md[20] {}, sv[9] {}, wj[16] {}; float mL[16] {}, mR[16] {}; Shaper shaper;
+    Voice vs[16]; uint64_t serial = 0; uint32_t ns = 2463534242u; double md[20] {}, sv[9] {}, wj[16] {}; float mL[16] {}, mR[16] {}; Shaper shaper; WtRack rack;
 };
 
 inline std::shared_ptr<Inst> makeInst (InstType t, double sr)

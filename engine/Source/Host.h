@@ -69,6 +69,29 @@ inline std::shared_ptr<const WtCfg> wtCfgFromJson (const Json& j)
     rows (j.get ("e"), 3, 5, &c->e[0][0]); rows (j.get ("l"), 3, 4, &c->l[0][0]);
     if (const Json* m = j.get ("mod"); m != nullptr && m->isArr())
         for (int i = 0; i < 8 && i < (int) m->a.size(); ++i) if (m->a[(size_t) i].isArr() && m->a[(size_t) i].a.size() >= 3) { c->ms[i] = (int) m->a[(size_t) i].a[0].num(); c->md[i] = std::max (0, std::min (19, (int) m->a[(size_t) i].a[1].num())); c->ma[i] = m->a[(size_t) i].a[2].num(); }
+    if (const Json* fa = j.get ("fx"); fa != nullptr && fa->isArr())
+        for (int i = 0; i < 8 && i < (int) fa->a.size(); ++i)
+        {
+            const Json& o = fa->a[(size_t) i]; if (! o.isObj()) continue;
+            const Json* tj = o.get ("ty"); const int ty = tj != nullptr && tj->isStr() ? wfxTypeByName (tj->s) : 0; if (ty == 0) continue;
+            WfxSlot& sl = c->fx[i]; sl.init (ty); sl.on = o.boolean ("on", true);
+            if (const Json* po = o.get ("p"); po != nullptr && po->isObj())
+            {
+                const WfxDef& df = wfxDef (ty);
+                for (int k = 0; k < df.n; ++k)
+                    if (const Json* v = po->get (df.keys[k]))
+                    {
+                        if (v->isStr()) { const int oi = wfxOptByName (ty, k, v->s); if (oi >= 0) sl.p[k] = oi; else sl.p[k] = v->num (df.def[k]); }
+                        else sl.p[k] = v->num (df.def[k]);
+                    }
+            }
+            if (const Json* m = o.get ("m"); m != nullptr && m->isObj())
+            {
+                sl.d = std::max (0, (int) m->num ("d", 0)); sl.sh = std::max (0, std::min (3, (int) m->num ("sh", 0))); sl.rate = m->num ("rate", 1); sl.sync = m->boolean ("sync", false) ? 1 : 0;
+                sl.div = std::max (0, std::min (7, (int) m->num ("div", 4))); sl.a = m->num ("a", 0.5);
+            }
+            else sl.d = 0;
+        }
     c->bpm = j.num ("bpm", 120); c->vox = (int) j.num ("vox", 8); c->fix = (int) j.num ("fix", 0); c->root = j.num ("root", 48); c->gain = j.num ("gain", 1.9); c->gl = j.num ("gl", 0); c->acc = j.num ("acc", 0);
     return c;
 }
@@ -213,7 +236,7 @@ public:
         if (cmd == "hello")
             return "{\"t\":\"hello\",\"engine\":\"LoopEngine\",\"version\":" + jsonQuote (version) + ",\"device\":" + jsonQuote (dev.name)
                  + ",\"threads\":" + std::to_string (r.threads()) + ",\"sampleRate\":" + jsonNum (dev.sampleRate) + ",\"buffer\":" + std::to_string (dev.buffer)
-                 + ",\"latencyMs\":" + jsonNum (dev.latencyMs) + ",\"fx\":" + fxListJson() + ",\"inst\":" + instListJson() + ",\"sc\":true}\n";
+                 + ",\"latencyMs\":" + jsonNum (dev.latencyMs) + ",\"fx\":" + fxListJson() + ",\"inst\":" + instListJson() + ",\"sc\":true,\"wtfx\":true}\n";
         if (cmd == "project")
         {
             std::vector<std::string> un;
