@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.11 (2026-12-08)
+
+### Key Harmonizer
+- **New "Notes from" choice: the effect can now tune itself to notes.** Three modes:
+  - **Key & notes** (as before): the Key and Scale, or the notes you click on the piano (your own fixed notes).
+  - **Follow track**: pick a track and the sound is pulled to the notes that track plays at that moment (the last notes stay while it is silent). Works live and in exports and bounces. Put it on the Rainbow lead and follow the lead itself, or follow a chord track.
+  - **Listen**: the effect hears the sound and finds which position of the chosen Scale fits it best, then uses that key. **Listen time** sets how long it remembers (1 to 20 s); a new key has to be clearly better to take over.
+- The display and the piano show the notes the effect is using right now.
+- A track whose Key Harmonizer follows or listens is played by the page; the native engine still has Key & notes.
+
 ## 1.2.10 (2026-12-08)
 
 ### Sound engine
