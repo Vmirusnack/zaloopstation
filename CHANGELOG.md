@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.12 (2026-12-08)
+
+### Samples in the arranger, the Logic way
+- **Right-click a sample (audio region) for a full menu.** Split (here, at the playhead, every bar, 2 beats, beat or ½ beat), Glue with next, Cut / Copy / Paste / Duplicate / Delete, Mute, Rename, Move to playhead, Loop (and loop length), **Time Stretch** (Off, Follow tempo, Speed, match the project tempo by detecting the BPM, sample BPM ×2 and ÷2, fit the sample to 1 to 16 bars, fit the region to the sample), **Pitch** (±1 and ±12 semitones, reset), **Gain** (Normalize, ±3 dB, reset), Fade in and Fade out presets, **Reverse** (a new clip is made, the original file stays) and Bounce / Freeze. The menu has fly-out submenus and closes with Esc.
+- **Right-click an empty lane** to paste a region there, import an audio file (audio tracks) or add a region (instrument tracks), and to freeze, bounce, duplicate or delete the track. MIDI regions get the same menu with Transpose and Open in Piano Roll.
+- **A finer grid step.** The Snap box now has Bar, ½ bar, Beat, ½ beat, ¼ beat, ⅛ beat and Off. It sets the step for moving, resizing and stretching. **Hold Shift while dragging for no snap.** Regions can be made shorter than a beat, and a label next to the pointer shows the length while you drag.
+- **Time-stretch by dragging.** Hold **Alt** (Option on a Mac) and drag the right edge of a sample: the sample is stretched or squeezed to the new length (×0.25 to ×4), the pitch stays, and the sample's BPM in the Region inspector follows. A label shows the length, the ratio and the new BPM. The sound is rendered in the background as soon as you let go. The right edge lights up while Alt is held. Alt-drag on the body of a region still duplicates it.
+- **New Stretch Tool** (key 7, in the tool menu) for phones and tablets: drag an audio region left or right to stretch it, no keyboard needed.
+- The menu code supports submenus, separators, shortcut hints and greyed-out items for every menu in the app. Ukrainian translation and a new Help row are included.
+
 ## 1.2.11 (2026-12-08)
 
 ### Key Harmonizer
