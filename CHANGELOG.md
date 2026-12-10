@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.13 (2026-12-10)
+
+### More sample work
+- **Sample Editor.** Double-click a sample (or right-click, Sample Editor…): a waveform with draggable start and end handles that snap to zero crossings (Shift = free), wheel zoom, Zoom to region / Show all, Normalize, Reverse and a button to send the sample to a Slicer track.
+- **Convert to Slicer Track.** In the right-click menu of a sample: the part of the sample the region plays becomes a new Slicer track, cut into 16 slices, ready to chop.
+- **MIDI regions stretch too.** Alt-drag the right edge of a MIDI region, or use the Stretch Tool, and its notes are stretched with it (×0.25 to ×4).
+- Ukrainian translation and Help updated.
+
 ## 1.2.12 (2026-12-08)
 
 ### Samples in the arranger, the Logic way
