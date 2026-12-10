@@ -1444,7 +1444,7 @@ function undo(){if(!undoStack.length)return toast('Nothing to undo');redoStack.p
 function redo(){if(!redoStack.length)return toast('Nothing to redo');undoStack.push(snapshot());restore(redoStack.pop())}
 function findRegion(id){for(const t of S.tracks){let r=t.regions.find(x=>x.id===id);if(!r&&t.slots)r=t.slots.find(x=>x&&x.id===id);if(r)return r}return null}
 const selTrackObj=()=>S.tracks.find(t=>t.id===S.selTrack)||null;
-let toastT;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),Math.max(1600,m.length*55))}
+let LASTACT=['',0];let toastT;function toast(m){LASTACT=[String(m).slice(0,40),performance.now()];const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),Math.max(1600,m.length*55))}
 
 function demoProject(){
   uid=1;S.tracks=[];S.buses=[];S.masterFx=[];S.markers=[];S.notes='';S.tnotes={};S.selBus=null;S.bpm=92;S.cycleStart=0;S.cycleEnd=32;
@@ -3761,9 +3761,10 @@ async function wsolaStretch(buf,S_,prog){
   const sr=buf.sampleRate,nc=buf.numberOfChannels,len=buf.length,N=2048,Hs=N>>1,DEC=4;
   const ch=[];for(let c=0;c<nc;c++)ch.push(buf.getChannelData(c));
   const outLen=Math.max(1,Math.round(len*S_)),out=[];for(let c=0;c<nc;c++)out.push(new Float32Array(outLen+N));
-  const mf=new Float32Array(len+N);for(let i=0;i<len;i++){let s=0;for(let c=0;c<nc;c++)s+=ch[c][i];mf[i]=s/nc}
+  const tick=()=>new Promise(r=>setTimeout(r,0)),BLK=1<<19;   // long files: work in slices so the page keeps drawing and playing
+  const mf=new Float32Array(len+N);for(let a=0;a<len;a+=BLK){const e=Math.min(len,a+BLK);for(let i=a;i<e;i++){let s=0;for(let c=0;c<nc;c++)s+=ch[c][i];mf[i]=s/nc}if(e<len)await tick()}
   const dl=Math.ceil(len/DEC),m=new Float32Array(dl+N);
-  for(let i=0;i<dl;i++){let s=0;for(let j=0;j<DEC;j++)s+=mf[i*DEC+j];m[i]=s/DEC}
+  for(let a=0;a<dl;a+=BLK>>2){const e=Math.min(dl,a+(BLK>>2));for(let i=a;i<e;i++){let s=0;for(let j=0;j<DEC;j++)s+=mf[i*DEC+j];m[i]=s/DEC}if(e<dl)await tick()}
   const win=new Float32Array(N);for(let i=0;i<N;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/N);
   const Nc=N/DEC,dtol=(N>>2)/DEC;
   let prev=0;const frames=Math.ceil(outLen/Hs)+1;
@@ -3792,18 +3793,18 @@ async function wsolaStretch(buf,S_,prog){
     const o=k*Hs;
     for(let c=0;c<nc;c++){const src=ch[c],dst=out[c];for(let i=0;i<N;i++){const si=pos+i;if(si>=len)break;dst[o+i]+=src[si]*win[i]}}
     prev=pos;
-    if(k%48===47){if(prog)prog(k/frames);await new Promise(r=>setTimeout(r,0))}
+    if(k%24===23){if(prog)prog(k/frames);await tick()}
   }
   const res=new AudioBuffer({length:outLen,numberOfChannels:nc,sampleRate:sr});
   for(let c=0;c<nc;c++)res.copyToChannel(out[c].subarray(0,outLen),c);
   return res;
 }
 /* Resampling by factor P (>1 raises the pitch and shortens the sound), cubic interpolation */
-function resampleBuf(buf,P){
+async function resampleBuf(buf,P){
   const nc=buf.numberOfChannels,len=buf.length,n=Math.max(1,Math.round(len/P)),res=new AudioBuffer({length:n,numberOfChannels:nc,sampleRate:buf.sampleRate});
   for(let c=0;c<nc;c++){
     const s=buf.getChannelData(c),o=new Float32Array(n);
-    for(let i=0;i<n;i++){
+    for(let i=0;i<n;i++){if((i&0x3ffff)===0x3ffff)await new Promise(r=>setTimeout(r,0));
       const x=i*P,j=Math.floor(x),f=x-j,a=s[j-1]===undefined?s[j]:s[j-1],b=s[j]||0,cc=s[j+1]===undefined?b:s[j+1],d=s[j+2]===undefined?cc:s[j+2];
       o[i]=b+.5*f*(cc-a+f*(2*a-5*b+4*cc-d+f*(3*(b-cc)+d-a)));
     }
@@ -3813,7 +3814,7 @@ function resampleBuf(buf,P){
 }
 async function strJob(clipId,p){
   let out=await wsolaStretch(AUD[clipId].buf,p.D*p.P,x=>{STR.progress=x;strStatus()});
-  if(Math.abs(p.P-1)>.0005)out=resampleBuf(out,p.P);
+  if(Math.abs(p.P-1)>.0005)out=await resampleBuf(out,p.P);
   return out;
 }
 function strNeeded(){
@@ -9506,7 +9507,7 @@ bindRoll();bindSlicer();bind();bindExtras();renderAll();layoutBottom();loadSampl
   },1000);
   // 2. the page itself must not freeze (the note scheduler runs on the page)
   let sw=performance.now();
-  setInterval(()=>{const n=performance.now(),d=n-sw-100;sw=n;if(document.hidden||d>6000)return;if(d>120){DG.stalls++;DG.stallWorst=Math.max(DG.stallWorst,d);ev('page froze for',Math.round(d)+' ms')}},100);
+  setInterval(()=>{const n=performance.now(),d=n-sw-100;sw=n;if(document.hidden||d>6000)return;if(d>120){DG.stalls++;DG.stallWorst=Math.max(DG.stallWorst,d);ev('page froze for',Math.round(d)+' ms'+(STR.busy?' · stretch render running':'')+(performance.now()-LASTACT[1]<5000&&LASTACT[0]?' · after "'+LASTACT[0]+'"':''))}},100);
   let fc=0,ft=performance.now();
   (function tick(){fc++;const n=performance.now();if(n-ft>=1000){DG.fps=Math.round(fc*1000/(n-ft));fc=0;ft=n}requestAnimationFrame(tick)})();
 

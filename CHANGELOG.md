@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.14 (2026-12-10)
+
+### Fewer page freezes with long samples
+- A sound report from a Mac showed 28 page freezes (up to 640 ms) with no audio dropouts. The stretch and pitch renderer worked in big blocks on long files (music tracks, vocals), which froze the page for a moment each time. It now works in small slices and gives the page time to draw in between; on a 3-minute sample the longest block fell from 131 ms to 30 ms in a test. Stretching takes a little longer in the background, and the sound is not affected.
+- The sound report now says next to each freeze whether a stretch render was running and which action was done just before it, so the next report points at the cause.
+
 ## 1.2.13 (2026-12-10)
 
 ### More sample work
