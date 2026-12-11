@@ -37,7 +37,8 @@ jobs:
           mkdir -p engine-bin
           if [ "$RUNNER_OS" = "Windows" ]; then ASSET=LoopEngine-Windows.zip; else ASSET=LoopEngine-macOS.zip; fi
           if gh release download engine-latest --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --dir engine-dl; then
-            unzip -o engine-dl/"$ASSET" -d engine-bin
+            # the Windows runner image no longer ships unzip in Git Bash, so Windows uses PowerShell
+            if [ "$RUNNER_OS" = "Windows" ]; then powershell -NoProfile -Command "Expand-Archive -Force -Path 'engine-dl/$ASSET' -DestinationPath 'engine-bin'"; else unzip -o engine-dl/"$ASSET" -d engine-bin; fi
             ls -la engine-bin
           else
             echo "No engine build yet: the app is built without it"
