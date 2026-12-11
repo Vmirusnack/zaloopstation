@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.16 (2026-12-11)
+
+### A real Clipper, in the native engine
+- **A FabFilter-style Clipper window.** Click the Clipper insert (or its curve picture) to open it. On the left a level display: while the track plays it scrolls (grey = the signal after Drive, colour = what comes out, red = what was clipped away), otherwise it shows a test sine through the curve. **Drag the dashed line to set the Ceiling.** On the right the transfer curve in dB: **drag the round handle** (sideways = Drive, up and down = Ceiling). Readouts show the peak in, the peak out and how many dB were clipped off.
+- **New controls.** Four modes: Classic (the old Clipper, so older projects sound the same), Hard with an adjustable knee, Soft (tanh) and Cubic. Symmetry (an uneven ceiling for even harmonics), a DC filter, Oversampling (off or 4x), Output gain and eight presets.
+- **It runs in the native engine now.** A track with a Clipper no longer has to stay in the page audio. The page and the engine build the same curve; without oversampling they match to -139 dB, with 4x oversampling to about -31 dB (the same as the other shaper ports), and the wet path is delayed like the page's WaveShaper so Mix below 100 % sounds the same. Six engine tests added.
+- A new Clipper starts as a hard clip with a small knee; the templates keep their Classic setting.
+- Ukrainian translation updated. When a track plays in the native engine the live level is not shown in the window (the curves are the same).
+
 ## 1.2.15 (2026-12-11)
 
 ### The canvas no longer runs out, and it stretches

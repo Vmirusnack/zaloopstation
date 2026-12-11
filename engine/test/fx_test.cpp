@@ -190,6 +190,41 @@ int main()
         FxSpec q; q.init (FxType::KeyHarm); q.setStr ("q", "High (\xE2\x89\x88" "43 ms)"); q.setStr ("key", "E"); q.setStr ("scale", "Minor pentatonic");
         check (q.v[6] == 2048 && q.v[0] == 4 && q.v[1] == 0, "key harmonizer: option names map like the page");
     }
+    // Clipper: ceiling, curve shapes, asymmetry with the DC filter, mix and the option names
+    {
+        auto loud = sine (200.0, 0.8, N);
+        auto o = run (FxType::Clip, loud, [] (FxSpec& p) { p.v[0] = 20; p.v[1] = -6; p.v[2] = 0; p.v[4] = 1; });               // hard, knee 0, +20 dB into a -6 dB ceiling
+        const double ceilLin = std::pow (10.0, -6.0 / 20.0);
+        check (peak (o, 24000, 48000) < ceilLin * 1.03 && peak (o, 24000, 48000) > ceilLin * 0.97, "clipper: a hard clip stops at the ceiling");
+        auto q = run (FxType::Clip, sine (200.0, 0.05, N), [] (FxSpec& p) { p.v[0] = 0; p.v[1] = 0; p.v[2] = 0; p.v[4] = 1; });
+        check (std::fabs (db (rms (q, 24000, 48000) / (0.05 / std::sqrt (2.0)))) < 0.2, "clipper: a quiet signal under the ceiling passes at unity");
+        auto k0 = run (FxType::Clip, sine (200.0, 0.5, N), [] (FxSpec& p) { p.v[0] = 6; p.v[1] = 0; p.v[2] = 0.6f; p.v[4] = 1; });
+        auto k1 = run (FxType::Clip, sine (200.0, 0.5, N), [] (FxSpec& p) { p.v[0] = 6; p.v[1] = 0; p.v[2] = 0.0f; p.v[4] = 1; });
+        check (peak (k0, 24000, 48000) <= 1.03 && peak (k1, 24000, 48000) <= 1.03, "clipper: no mode goes over the ceiling");
+        check (rms (k0, 24000, 48000) < rms (k1, 24000, 48000), "clipper: a wider knee bends the peaks earlier (less energy than a hard clip)");
+        auto soft = run (FxType::Clip, loud, [] (FxSpec& p) { p.v[0] = 12; p.v[1] = 0; p.v[2] = 0.5f; p.v[4] = 2; });
+        check (peak (soft, 24000, 48000) < 1.03 && peak (soft, 24000, 48000) > 0.9, "clipper: the soft (tanh) curve reaches the ceiling");
+        auto asy = run (FxType::Clip, loud, [] (FxSpec& p) { p.v[0] = 20; p.v[1] = 0; p.v[2] = 0; p.v[4] = 1; p.v[5] = 1; p.v[7] = 0; });
+        double mean = 0; for (int i = 24000; i < 48000; ++i) mean += asy[(size_t) i]; mean /= 24000;
+        check (std::fabs (mean) > 0.05, "clipper: an asymmetric ceiling makes a DC offset");
+        auto dcf = run (FxType::Clip, loud, [] (FxSpec& p) { p.v[0] = 20; p.v[1] = 0; p.v[2] = 0; p.v[4] = 1; p.v[5] = 1; p.v[7] = 1; });
+        double m2 = 0; for (int i = 40000; i < 48000; ++i) m2 += dcf[(size_t) i]; m2 /= 8000;
+        check (std::fabs (m2) < 0.02, "clipper: the DC filter takes the offset away");
+        auto dry = run (FxType::Clip, loud, [] (FxSpec& p) { p.v[0] = 24; p.v[3] = 0; });
+        double md = 0; for (int i = 24000; i < 48000; ++i) md = std::max (md, (double) std::fabs (dry[(size_t) i] - loud[(size_t) i])); 
+        check (md < 1e-4, "clipper: mix 0 is the dry signal");
+        auto noos = run (FxType::Clip, loud, [] (FxSpec& p) { p.v[0] = 20; p.v[1] = -6; p.v[2] = 0; p.v[4] = 1; p.v[6] = 0; });
+        check (peak (noos, 24000, 48000) < ceilLin * 1.001 + 1e-4, "clipper: with oversampling off the ceiling is exact");
+        {   // the oversampled wet path is delayed like Chromium\'s WaveShaper (193 samples), so Mix below 100 % sounds the same in the page and the engine
+            std::vector<float> imp ((size_t) 4000, 0.0f); imp[1000] = 0.3f;
+            auto io = run (FxType::Clip, imp, [] (FxSpec& p) { p.v[0] = 0; p.v[1] = 0; p.v[2] = 0; p.v[4] = 1; });
+            int at = 0; double m = 0; for (int i = 0; i < 4000; ++i) if (std::fabs (io[(size_t) i]) > m) { m = std::fabs (io[(size_t) i]); at = i; }
+            check (at >= 1000 + 188 && at <= 1000 + 198, "clipper: with oversampling the result arrives ~193 samples late, like the page");
+        }
+        FxSpec s; s.init (FxType::Clip); s.setStr ("mode", "cubic"); s.setStr ("os", "off"); s.setStr ("dc", "on");
+        check (s.v[4] == 3 && s.v[6] == 0 && s.v[7] == 1, "clipper: option names map like the page");
+        check (fxTypeFromName ("clip") == FxType::Clip, "clipper: the engine knows the name 'clip'");
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

@@ -16,7 +16,7 @@ namespace le
 {
 constexpr double kPiD = 3.14159265358979323846;
 
-enum class FxType { None, Eq, Comp, Delay, Limiter, Filter, Reverb, Chorus, Phaser, Trem, Dist, Ott, Ladder, HarmDist, Rumble, ProEq, KeyHarm };
+enum class FxType { None, Eq, Comp, Delay, Limiter, Filter, Reverb, Chorus, Phaser, Trem, Dist, Ott, Ladder, HarmDist, Rumble, ProEq, KeyHarm, Clip };
 
 struct PDef { const char* k; float def; };
 
@@ -39,19 +39,20 @@ inline const std::vector<PDef>& fxDefs (FxType t)
              { "tone", 20000 }, { "auto", 0 }, { "mix", 1 }, { "out", 0 }, { "listen", 0 }, { "lsh", 0 }, { "lrate", 1 }, { "lsync", 0 }, { "ld", 0 }, { "lf", 0 }, { "lb", 0 }, { "lm", 0 },
              { "eat", 5 }, { "erl", 120 }, { "ed", 0 }, { "ef", 0 }, { "eb", 0 }, { "em", 0 }, { "bpm", 140 } },
         kh { { "key", 4 }, { "scale", 0 }, { "snap", 1 }, { "cut", 150 }, { "mix", 1 }, { "out", 0 }, { "N", 1024 }, { "nc", 0 } },
+        clp { { "drive", 10 }, { "ceil", -1 }, { "soft", 0.25f }, { "mix", 1 }, { "mode", 0 }, { "sym", 0 }, { "os", 1 }, { "dc", 0 }, { "out", 0 } },
         rum { { "amount", 0.6f }, { "decay", 1.4f }, { "tune", 55 }, { "res", 6 }, { "tone", 170 }, { "lc", 30 }, { "drive", 9 }, { "thr", -30 }, { "rel", 150 } };
     switch (t)
     {
         case FxType::Eq: return eq; case FxType::Comp: return comp; case FxType::Delay: return delay; case FxType::Limiter: return lim;
         case FxType::Filter: return filt; case FxType::Reverb: return rev; case FxType::Chorus: return cho; case FxType::Phaser: return pha;
-        case FxType::Trem: return tre; case FxType::Dist: return dis; case FxType::Ott: return ott; case FxType::Ladder: return lad; case FxType::HarmDist: return hd; case FxType::Rumble: return rum; case FxType::KeyHarm: return kh; default: return none;   // ProEq has no named parameters: its bands are filled from the page's band list
+        case FxType::Trem: return tre; case FxType::Dist: return dis; case FxType::Ott: return ott; case FxType::Ladder: return lad; case FxType::HarmDist: return hd; case FxType::Clip: return clp; case FxType::Rumble: return rum; case FxType::KeyHarm: return kh; default: return none;   // ProEq has no named parameters: its bands are filled from the page's band list
     }
 }
 
 inline FxType fxTypeFromName (const std::string& n)
 {
     static const struct { const char* n; FxType t; } m[] = { { "eq", FxType::Eq }, { "comp", FxType::Comp }, { "delay", FxType::Delay }, { "limiter", FxType::Limiter }, { "filter", FxType::Filter },
-        { "reverb", FxType::Reverb }, { "chorus", FxType::Chorus }, { "phaser", FxType::Phaser }, { "trem", FxType::Trem }, { "dist", FxType::Dist }, { "ott", FxType::Ott }, { "ladder", FxType::Ladder }, { "hdist", FxType::HarmDist }, { "rumble", FxType::Rumble }, { "proq", FxType::ProEq }, { "keyharm", FxType::KeyHarm } };
+        { "reverb", FxType::Reverb }, { "chorus", FxType::Chorus }, { "phaser", FxType::Phaser }, { "trem", FxType::Trem }, { "dist", FxType::Dist }, { "ott", FxType::Ott }, { "ladder", FxType::Ladder }, { "hdist", FxType::HarmDist }, { "rumble", FxType::Rumble }, { "proq", FxType::ProEq }, { "keyharm", FxType::KeyHarm }, { "clip", FxType::Clip } };
     for (auto& e : m) if (n == e.n) return e.t;
     return FxType::None;
 }
@@ -59,7 +60,7 @@ inline FxType fxTypeFromName (const std::string& n)
 // the effect names the engine can run (sent to the page in the hello message, so the page keeps tracks with other effects in its own audio)
 inline const std::vector<std::string>& fxSupported()
 {
-    static const std::vector<std::string> v = { "eq", "comp", "delay", "limiter", "filter", "reverb", "chorus", "phaser", "trem", "dist", "ott", "ladder", "hdist", "rumble", "proq", "keyharm" };
+    static const std::vector<std::string> v = { "eq", "comp", "delay", "limiter", "filter", "reverb", "chorus", "phaser", "trem", "dist", "ott", "ladder", "hdist", "rumble", "proq", "keyharm", "clip" };
     return v;
 }
 
@@ -93,6 +94,14 @@ struct FxSpec
             if (key == "key") { for (int i = 0; i < 12; ++i) if (s == keys[i]) { v[0] = (float) i; return true; } return false; }
             if (key == "scale") { for (int i = 0; i < 13; ++i) if (s == scales[i]) { v[1] = (float) i; return true; } return false; }
             if (key == "q") { v[6] = s.rfind ("High", 0) == 0 ? 2048.0f : 1024.0f; return true; }
+            return false;
+        }
+        if (type == FxType::Clip)
+        {
+            static const char* mo[] = { "classic", "hard", "soft", "cubic" };
+            if (key == "mode") { for (int i = 0; i < 4; ++i) if (s == mo[i]) { v[4] = (float) i; return true; } return false; }
+            if (key == "os") { v[6] = s == "4x" ? 1.0f : 0.0f; return true; }
+            if (key == "dc") { v[7] = s == "on" ? 1.0f : 0.0f; return true; }
             return false;
         }
         if (type == FxType::Comp && key == "auto") { v[11] = s == "on" ? 1.0f : 0.0f; return true; }
@@ -975,6 +984,159 @@ private:
     std::vector<double> win, cs, sn, fr, fi, mag, fq, ph, rat, sM, sF, sT; std::vector<int> rev, pk; Ch ch[2];
 };
 
+// ---- waveshaper with 4x oversampling (the shared "drive and clip" stage of the hard dance instruments) --------------------------------
+class Shaper
+{
+public:
+    Shaper() { design(); }
+    void setCurve (float drive, float clip, int mode)
+    {
+        if (curveOk && drive == cd && clip == cc && mode == cm) return;
+        cd = drive; cc = clip; cm = mode; curveOk = true; cn = kN;
+        passthrough = drive < 0.01f && clip < 0.01f;
+        const float k = mode == 2 ? 1 + drive * 7 : 1 + drive * drive * 60, lim = 1 - clip * 0.5f, pre = 1 + clip * 1.5f;
+        for (int i = 0; i < kN; ++i)
+        {
+            const float x = (float) i / (kN - 1) * 2 - 1; float y;
+            if (passthrough) y = x;
+            else
+            {
+                if (mode == 1) y = std::max (-1.0f, std::min (1.0f, x * k)); else if (mode == 2) y = std::sin (x * k * 1.5708f); else y = std::tanh (x * k);
+                y = std::max (-lim, std::min (lim, y * pre)) / lim;
+            }
+            curve[i] = y;
+        }
+    }
+    // a curve given as points over [-1, 1] (like a WaveShaperNode's), n <= kN; id tells equal curves apart so they are not copied again
+    void setRaw (const float* c, int n, int id)
+    {
+        if (curveOk && cm == -100 - id && cn == n) return;
+        cm = -100 - id; cn = n; curveOk = true; passthrough = false; cd = cc = -1; for (int i = 0; i < n; ++i) curve[i] = c[i];
+    }
+    void process (float* x, int n, int ch)
+    {
+        if (passthrough) return;
+        for (int i = 0; i < n; ++i)
+        {
+            auto& u = up[ch]; u.push ((double) x[i]);
+            double acc = 0;
+            for (int ph = 0; ph < 4; ++ph)
+            {
+                double s = 0; for (int k = 0; k < kTaps / 4; ++k) s += u.at (k) * poly[ph][k];
+                const float y = shape ((float) s);
+                down[ch].push ((double) y);
+                if (ph == 3) { for (int k = 0; k < kTaps; ++k) acc += down[ch].at (k) * h[k]; }
+            }
+            x[i] = (float) acc;
+        }
+    }
+    void reset() { for (int c = 0; c < 2; ++c) { up[c].clear(); down[c].clear(); } }
+private:
+    static constexpr int kN = 4096, kTaps = 64;
+    struct Ring
+    {
+        double d[kTaps] {}; int w = 0;
+        void push (double v) { w = (w + 1) % kTaps; d[w] = v; }
+        double at (int k) const { return d[(w - k + kTaps * 4) % kTaps]; }
+        void clear() { for (auto& x : d) x = 0; w = 0; }
+    };
+    static double bessel0 (double x) { double s = 1, t = 1; for (int k = 1; k < 30; ++k) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; } return s; }
+    void design()
+    {
+        const double fc = 0.115, beta = 7.5, M = (kTaps - 1) / 2.0;     // fc in cycles per sample at the 4x rate; passband ends near 0.46 of the original Nyquist
+        double sum = 0;
+        for (int i = 0; i < kTaps; ++i)
+        {
+            const double x = i - M, s = x == 0 ? 2 * fc : std::sin (2 * kPiD * fc * x) / (kPiD * x), r = 2.0 * i / (kTaps - 1) - 1, w = bessel0 (beta * std::sqrt (std::max (0.0, 1 - r * r))) / bessel0 (beta);
+            h[i] = s * w; sum += h[i];
+        }
+        for (int i = 0; i < kTaps; ++i) h[i] /= sum;
+        for (int ph = 0; ph < 4; ++ph) for (int k = 0; k < kTaps / 4; ++k) poly[ph][k] = h[ph + 4 * k] * 4.0;     // interpolation gain 4
+    }
+    float shape (float x) const
+    {
+        const float p = (std::max (-1.0f, std::min (1.0f, x)) + 1.0f) * 0.5f * (cn - 1); const int i = (int) p; const float f = p - (float) i;
+        return i >= cn - 1 ? curve[cn - 1] : curve[i] * (1 - f) + curve[i + 1] * f;
+    }
+    double h[kTaps] {}, poly[4][kTaps / 4] {}; float curve[kN] {}; Ring up[2], down[2];
+    float cd = -1, cc = -1; int cm = -1, cn = kN; bool curveOk = false, passthrough = true;
+};
+
+
+// ---- Clipper: drive -> shaped curve (4x oversampled like Web Audio's WaveShaper) -> ceiling -> DC filter -> output, dry/wet mix ------------
+// The curve is built by clipCurveAt() and the page builds the very same table (clipCurve in index.html), so both engines agree.
+inline float clipRange (int mode) { return mode == 0 ? 1.0f : 4.0f; }     // the table covers an input of +-range (Classic keeps its old +-1, so older projects sound the same)
+inline float clipShape (int mode, float u, float s)      // u = |input| in full-scale units, s = softness / knee 0..1; result 0..1
+{
+    if (mode == 1)                                        // hard with a quadratic knee centred on the ceiling, width s
+    {
+        if (s < 1e-6f) return std::min (u, 1.0f);
+        if (u <= 1.0f - s) return u;
+        if (u >= 1.0f + s) return 1.0f;
+        const float d = u - (1.0f - s); return u - d * d / (4.0f * s);
+    }
+    if (mode == 2) return (1.0f - s) * std::min (u, 1.0f) + s * std::tanh (u);
+    if (mode == 3) return (1.0f - s) * std::min (u, 1.0f) + s * (u >= 1.5f ? 1.0f : u - 4.0f * u * u * u / 27.0f);
+    return (1.0f - s) * u + s * std::tanh (2.5f * u) / std::tanh (2.5f);
+}
+inline void clipCurveAt (float* c, int n, int mode, float soft, float sym)
+{
+    const float cp = 1.0f - 0.5f * std::max (0.0f, sym), cn = 1.0f - 0.5f * std::max (0.0f, -sym), R = clipRange (mode);
+    for (int i = 0; i < n; ++i)
+    {
+        const float x = (float) i / (float) (n - 1) * 2.0f - 1.0f, y = clipShape (mode, std::fabs (x) * R, soft);
+        c[i] = x < 0 ? -cn * y : cp * y;
+    }
+}
+
+class ClipFx : public Fx
+{
+public:
+    void prepare (double s) override { Fx::prepare (s); bl.assign (8192, 0.0f); br.assign (8192, 0.0f); hp.reset(); }
+    void process (float* L, float* R, int n, const FxSpec& p) override
+    {
+        if ((int) bl.size() < n) { bl.assign ((size_t) n, 0.0f); br.assign ((size_t) n, 0.0f); }
+        const float mode = std::floor (p.v[4] + 0.5f), soft = p.v[2], sym = p.v[5];
+        if (! haveCurve || mode != cMode || soft != cSoft || sym != cSym)
+        {
+            haveCurve = true; cMode = mode; cSoft = soft; cSym = sym;
+            clipCurveAt (curve, kN, (int) mode, std::clamp (soft, 0.0f, 1.0f), std::clamp (sym, -1.0f, 1.0f));
+            sh.setRaw (curve, kN, ++ver);
+        }
+        if (changed (p)) hp.set (Biquad::HP, sr, 8.0, 0.70710678);
+        const double tg = 1.0 - std::exp (-1.0 / (0.015 * sr * 0.9999999));    // setTargetAtTime(…, 0.015): one-pole smoothing of the gains
+        const double mx = std::clamp ((double) p.v[3], 0.0, 1.0);
+        const double tPre = dbToLin (p.v[0]) / clipRange ((int) mode), tPost = dbToLin (p.v[1]) * dbToLin (p.v[8]), tDry = std::cos (mx * kPiD / 2), tWet = std::sin (mx * kPiD / 2);
+        if (first) { gPre = tPre; gPost = tPost; gDry = tDry; gWet = tWet; first = false; }
+        const bool os = p.v[6] >= 0.5f, dc = p.v[7] >= 0.5f;
+        if ((int) pre.size() < n) pre.assign ((size_t) n, 1.0);                  // per-sample smoothed pre gain, shared by both channels
+        for (int i = 0; i < n; ++i) { gPre += (tPre - gPre) * tg; pre[(size_t) i] = gPre; }
+        for (int i = 0; i < n; ++i) { bl[(size_t) i] = (float) (L[i] * pre[(size_t) i]); br[(size_t) i] = (float) (R[i] * pre[(size_t) i]); }
+        if (os)
+        {   // Chromium's 4x WaveShaper delays the sound by 193 samples, this shaper by 16: add the difference so the wet path lines up with the page (matters when Mix is below 100 %)
+            sh.process (bl.data(), n, 0); sh.process (br.data(), n, 1);
+            for (int i = 0; i < n; ++i) { dl[0][(size_t) dw] = bl[(size_t) i]; dl[1][(size_t) dw] = br[(size_t) i]; dw = (dw + 1) % kDly; const int rp = dw; bl[(size_t) i] = dl[0][(size_t) rp]; br[(size_t) i] = dl[1][(size_t) rp]; }
+        }
+        else for (int i = 0; i < n; ++i) { bl[(size_t) i] = look (bl[(size_t) i]); br[(size_t) i] = look (br[(size_t) i]); }
+        for (int i = 0; i < n; ++i)
+        {
+            gPost += (tPost - gPost) * tg; gDry += (tDry - gDry) * tg; gWet += (tWet - gWet) * tg;
+            double wl = bl[(size_t) i] * gPost, wr = br[(size_t) i] * gPost;
+            if (dc) { wl = hp.run (0, wl); wr = hp.run (1, wr); } else { hp.run (0, wl); hp.run (1, wr); }
+            L[i] = (float) (L[i] * gDry + wl * gWet); R[i] = (float) (R[i] * gDry + wr * gWet);
+        }
+    }
+private:
+    static constexpr int kN = 4096, kDly = 178;      // 177 samples of extra delay
+    float look (float x) const
+    {
+        const float q = (std::max (-1.0f, std::min (1.0f, x)) + 1.0f) * 0.5f * (kN - 1); const int i = (int) q; const float f = q - (float) i;
+        return i >= kN - 1 ? curve[kN - 1] : curve[i] * (1 - f) + curve[i + 1] * f;
+    }
+    Shaper sh; Biquad hp; float curve[kN] {}; std::vector<float> bl, br; std::vector<double> pre; float dl[2][kDly] {}; int dw = 0;
+    float cMode = -1, cSoft = -1, cSym = -9; bool haveCurve = false, first = true; int ver = 0; double gPre = 1, gPost = 1, gDry = 1, gWet = 0;
+};
+
 inline std::shared_ptr<Fx> makeFx (FxType t, double sr, const FxSpec* spec = nullptr)
 {
     std::shared_ptr<Fx> f;
@@ -983,7 +1145,7 @@ inline std::shared_ptr<Fx> makeFx (FxType t, double sr, const FxSpec* spec = nul
         case FxType::Eq: f = std::make_shared<EqFx>(); break; case FxType::Comp: f = std::make_shared<CompFx>(); break; case FxType::Delay: f = std::make_shared<DelayFx>(); break;
         case FxType::Limiter: f = std::make_shared<LimiterFx>(); break; case FxType::Filter: f = std::make_shared<FilterFx>(); break; case FxType::Reverb: f = std::make_shared<ReverbFx>(); break;
         case FxType::Chorus: f = std::make_shared<ChorusFx>(); break; case FxType::Phaser: f = std::make_shared<PhaserFx>(); break; case FxType::Trem: f = std::make_shared<TremFx>(); break;
-        case FxType::Dist: f = std::make_shared<DistFx>(); break; case FxType::Ott: f = std::make_shared<OttFx>(); break; case FxType::Ladder: f = std::make_shared<LadderFx>(); break; case FxType::HarmDist: f = std::make_shared<HarmDistFx>(); break; case FxType::Rumble: f = std::make_shared<RumbleFx>(); break; case FxType::ProEq: f = std::make_shared<ProEqFx>(); break; case FxType::KeyHarm: f = std::make_shared<KeyHarmFx>(); break; default: return nullptr;
+        case FxType::Dist: f = std::make_shared<DistFx>(); break; case FxType::Ott: f = std::make_shared<OttFx>(); break; case FxType::Ladder: f = std::make_shared<LadderFx>(); break; case FxType::HarmDist: f = std::make_shared<HarmDistFx>(); break; case FxType::Rumble: f = std::make_shared<RumbleFx>(); break; case FxType::ProEq: f = std::make_shared<ProEqFx>(); break; case FxType::Clip: f = std::make_shared<ClipFx>(); break; case FxType::KeyHarm: f = std::make_shared<KeyHarmFx>(); break; default: return nullptr;
     }
     f->prepare (sr); if (spec != nullptr) f->warm (*spec);
     return f;
