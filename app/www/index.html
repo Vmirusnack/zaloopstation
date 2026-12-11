@@ -923,7 +923,7 @@ body[data-style=bitwig] ::-webkit-scrollbar-thumb{border-radius:0;border-width:1
           <div id="hdrTop">
             <button class="mini" id="addTrack" title="Add a track">＋ Track</button>
             <select class="sb" id="snapArr" style="width:62px;flex:none" title="Snap step for moving, resizing and stretching regions. Hold Shift while dragging for no snap" aria-label="Arrange snap"><option value="4">Bar</option><option value="2">½ bar</option><option value="1">Beat</option><option value="0.5">½ beat</option><option value="0.25">¼ beat</option><option value="0.125">⅛ beat</option><option value="0">Off</option></select><span style="flex-basis:100%;height:0"></span><button class="mini" id="bTool" style="width:92px;flex:none;text-align:left" title="Arrange tools (keys 1-6)">Pointer ▾</button>
-            <input id="zoomArr" type="range" min="10" max="90" value="28" title="Zoom" aria-label="Arrange zoom">
+            <input id="zoomArr" type="range" min="2" max="160" step="0.5" value="28" title="Zoom" aria-label="Arrange zoom">
           </div>
           <div id="hdrRows"></div>
         </div>
@@ -1179,7 +1179,8 @@ const DRUMS={36:'Kick',37:'Rim',38:'Snare',39:'Clap',41:'Low Tom',42:'Closed Hat
 const COLORS=['#5aa9ff','#52d08a','#ff9f43','#b58cff','#3ed2c9','#ff6f91','#e8c547','#8fa3ff'];
 const DEFREV={synth:.18,bass:0,pad:.4,keys:.22,drums:.1,slicer:.05,audio:0};   // only used to carry old projects and templates over to a Reverb bus
 const TYPES={synth:'Synth Lead',bass:'Bass',pad:'Pad',keys:'Keys',drums:'Drum Kit',kick:'Kick Designer',kb:'Kick Builder',hard:'Hard Synth',wt:'Wavetable Synth',acid:'Acid Synth (303)',ls:'Cosmix',sfx:'FX Riser / Impact',slicer:'Sample Slicer',audio:'Audio Track'};
-const BARS=64;
+let BARS=64;   // length of the arrange canvas in bars: grows with the project, the playhead and the scrolling (see calcBars / ensureBars)
+const ZMIN=2,ZMAX=160;   // horizontal zoom limits, pixels per beat
 const SMP={},LAST={};
 let uid=1;
 const S={bpm:100,master:0.8,tracks:[],buses:[],selBus:null,selTrack:null,selRegion:null,playing:false,rec:false,cycle:true,
@@ -1512,9 +1513,26 @@ function renderHeaders(){
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function mixChanged(){applyMix();renderHeaders();renderMixer();renderInspector();changed()}
 // zoom is kept to whole physical pixels per beat, so the CSS grid on the lanes, the ruler and the regions all line up
-const qzx=z=>{const d=window.devicePixelRatio||1;return Math.max(10,Math.round(z*d)/d)};
+const qzx=z=>{const d=window.devicePixelRatio||1;return clamp(Math.round(z*d)/d,ZMIN,ZMAX)};
+/* The canvas is never shorter than the project (+16 bars), the playhead (+8 bars) and the visible width, and never under 64 bars. */
+function calcBars(){
+  let end=0;S.tracks.forEach(t=>t.regions.forEach(r=>{end=Math.max(end,r.start+r.len)}));
+  const vis=Math.ceil((($('laneScroll')&&$('laneScroll').clientWidth)||1200)/(S.zx*4))+2,need=Math.max(64,Math.ceil(end/4)+16,Math.ceil((S.pos||0)/4)+8,vis);
+  return Math.min(Math.ceil(need/8)*8,Math.max(64,Math.floor(30000/(S.zx*4))));   // a canvas wider than ~30000 px cannot be drawn
+}
+function setTrackH(v){
+  v=Math.round(clamp(v,36,240));if(v===LH)return;LH=v;PREF.shape.lh=v;document.documentElement.style.setProperty('--lh',v+'px');
+  renderHeaders();renderLanes();applyZoom();if(S.autoView)drawAutoAll();try{renderMixer&&0}catch(e){}
+}
+function ensureBars(){
+  const ls=$('laneScroll');if(!ls)return;const W=BARS*4*S.zx,edge=ls.scrollLeft+ls.clientWidth,head=(S.pos||0)*S.zx;
+  let end=0;S.tracks.forEach(t=>t.regions.forEach(r=>{end=Math.max(end,r.start+r.len)}));
+  const lim=Math.max(64,Math.floor(30000/(S.zx*4)));
+  if(BARS>=lim)return;
+  if(edge>W-160||head>W-8*4*S.zx||end*S.zx>W-4*4*S.zx){BARS=Math.min(lim,BARS+16);const w=BARS*4*S.zx;$('stage').style.width=w+'px';drawRuler(w);if(S.autoView)drawAutoAll()}
+}
 function applyZoom(){
-  S.zx=qzx(S.zx);const W=BARS*4*S.zx,st=$('stage');st.style.width=W+'px';
+  S.zx=qzx(S.zx);BARS=calcBars();const W=BARS*4*S.zx,st=$('stage');st.style.width=W+'px';
   st.style.setProperty('--beat',S.zx+'px');st.style.setProperty('--bar',S.zx*4+'px');
   drawRuler(W);placeCycle();placePlayhead(S.pos);if(S.autoView)drawAutoAll();
   document.querySelectorAll('.region').forEach(e=>{const r=findRegion(+e.dataset.id);if(r){e.style.left=r.start*S.zx+'px';e.style.width=r.len*S.zx+'px';drawMini(e.querySelector('canvas'),r,trackOf(r))}});
@@ -1523,7 +1541,7 @@ function drawRuler(W){
   const cv=$('rulerCv'),dpr=Math.min(window.devicePixelRatio||1,30000/W),h=44;
   cv.width=Math.floor(W*dpr);cv.height=h*dpr;cv.style.width=W+'px';cv.style.height=h+'px';
   const c=cv.getContext('2d');c.scale(dpr,dpr);c.clearRect(0,0,W,h);drawMarkers(c);c.save();c.translate(0,14);c.font='500 10px "IBM Plex Mono",monospace';c.textBaseline='middle';
-  const every=S.zx*4>=56?1:S.zx*4>=28?2:4;
+  const every=[1,2,4,8,16,32,64].find(e=>e*S.zx*4>=56)||64;
   for(let b=0;b<=BARS*4;b++){const x=b*S.zx,bar=b%4===0;
     if(bar){c.fillStyle=TH.tick1;c.fillRect(x,14,1,16);if((b/4)%every===0){c.fillStyle=TH.rulerTxt;c.fillText(String(b/4+1),x+4,22)}}
     else if(S.zx>=16){c.fillStyle=TH.tick2;c.fillRect(x,24,1,6)}}
@@ -3607,7 +3625,7 @@ function noteFn(name){
 function loopDefault(r){if(r.clip&&AUD[r.clip])return Math.min(r.len,Math.max(.25,Math.ceil(AUD[r.clip].buf.duration/audRate(r)/(60/S.bpm)*4-1e-6)/4));let e=0;r.notes.forEach(n=>e=Math.max(e,n.s+n.l));return Math.min(r.len,Math.max(1,Math.ceil(e/4-1e-9)*4))}
 function fitZoom(){
   let end=16;S.tracks.forEach(t=>t.regions.forEach(r=>{end=Math.max(end,r.start+r.len)}));
-  S.zx=clamp(($('laneScroll').clientWidth-30)/end,10,90);$('zoomArr').value=S.zx;applyZoom();$('laneScroll').scrollLeft=0;
+  ZXF=0;S.zx=clamp(($('laneScroll').clientWidth-30)/end,ZMIN,ZMAX);$('zoomArr').value=S.zx;applyZoom();$('laneScroll').scrollLeft=0;
 }
 /* ============ Drummer: algorithmic drum patterns ============ */
 // Each style is a 16-step bar. k/s/cl/h are step strings (x = hit, o = soft hit); kx = optional kick steps,
@@ -4089,7 +4107,7 @@ function autoTxt(k,v,t){
 // short name of the lane shown in the "no points yet" hint
 const autoLabel=k=>{const i=autoIsFx(k)&&AUTO_FXP[k.split('.')[1]];return i?i.label+' '+(FX_DEFS[k.split('.')[1]].params.find(x=>x.k===k.split('.')[2])||{}).label:k==='vol'?'Volume':'Pan'};
 function drawAuto(t,cv){
-  const W=Math.round(BARS*4*S.zx),H=LH,k=S.autoParam;cv.width=W;cv.height=H;cv.style.width=W+'px';cv.style.height=H+'px';
+  const W=Math.min(30000,Math.round(BARS*4*S.zx)),H=LH,k=S.autoParam;cv.width=W;cv.height=H;cv.style.width=W+'px';cv.style.height=H+'px';
   const c=cv.getContext('2d');c.fillStyle=TH.autoBg;c.fillRect(0,0,W,H);
   c.font='11px "IBM Plex Sans",sans-serif';
   const fxk=autoIsFx(k),fi=fxk?autoFxOf(t,k):null;
@@ -8801,7 +8819,7 @@ function logicKey(e){
     if(kl==='j'&&!sh){const r=findRegion(S.selRegion);if(r)glueRegion(r);else toast('Select a region to join with the next one');return true}
     if(kl==='m'&&!sh){toggleRegionMute();return true}
     if(k==='Backspace'||k==='Delete'){const t=selTrackObj();if(t)deleteTrack(t);return true}
-    if(k==='ArrowRight'||k==='ArrowLeft'){S.zx=clamp(S.zx*(k==='ArrowRight'?1.25:.8),10,90);$('zoomArr').value=S.zx;applyZoom();return true}
+    if(k==='ArrowRight'||k==='ArrowLeft'){ZXF=0;S.zx=clamp(S.zx*(k==='ArrowRight'?1.25:.8),ZMIN,ZMAX);$('zoomArr').value=S.zx;applyZoom();return true}
   }
   if(mod&&alt){
     if(kl==='n'){showMenu($('addTrack'),Object.entries(TYPES).map(([kk,v])=>[v,()=>addTrack(kk)]).concat([['Import audio file…',()=>pickAudio(null)]]));return true}
@@ -9134,7 +9152,19 @@ function bind(){
   {const ls=$('laneScroll'),hr=$('hdrRows'),fit=()=>{const d=Math.max(0,ls.offsetHeight-ls.clientHeight);if(hr.dataset.pad!=d){hr.dataset.pad=d;hr.style.paddingBottom=d+'px';hr.scrollTop=ls.scrollTop}};
    if(window.ResizeObserver){const ro=new ResizeObserver(fit);ro.observe(ls);ro.observe($('stage'))}window.addEventListener('resize',fit);window.fitHdrPad=fit;fit()}
   $('hdrRows').addEventListener('wheel',e=>{$('laneScroll').scrollTop+=e.deltaY},{passive:true});
-  $('laneScroll').addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();ZXF=clamp((ZXF||S.zx)*Math.exp(-e.deltaY*.0025),10,90);S.zx=ZXF;$('zoomArr').value=S.zx;applyZoom()}},{passive:false});
+  const zoomAt=(f,cx)=>{const ls=$('laneScroll'),rc=ls.getBoundingClientRect(),px=cx-rc.left,beat=(ls.scrollLeft+px)/S.zx;ZXF=clamp((ZXF||S.zx)*f,ZMIN,ZMAX);S.zx=ZXF;$('zoomArr').value=S.zx;applyZoom();ls.scrollLeft=Math.max(0,beat*S.zx-px)};   // the beat under the pointer stays under it
+  window.zoomAt=zoomAt;
+  $('laneScroll').addEventListener('wheel',e=>{
+    if(e.altKey&&(e.ctrlKey||e.metaKey||true)&&!e.shiftKey){e.preventDefault();setTrackH(LH*Math.exp(-(e.deltaY||e.deltaX)*.002));return}   // Alt + wheel: taller or shorter tracks
+    if(e.ctrlKey||e.metaKey){e.preventDefault();zoomAt(Math.exp(-e.deltaY*.0025),e.clientX)}},{passive:false});
+  /* two fingers on the canvas: pinch to zoom (width), or to change the height of the tracks when the fingers are mostly above each other */
+  {let pz=null;const ls=$('laneScroll'),dist=t=>({dx:Math.abs(t[0].clientX-t[1].clientX),dy:Math.abs(t[0].clientY-t[1].clientY)});
+   ls.addEventListener('touchstart',e=>{if(e.touches.length===2){const d=dist(e.touches);pz={d0:Math.hypot(d.dx,d.dy)||1,zx0:ZXF||S.zx,lh0:LH,v:d.dy>d.dx*1.6}}else pz=null},{passive:true});
+   ls.addEventListener('touchmove',e=>{if(!pz||e.touches.length!==2)return;e.preventDefault();const d=dist(e.touches),f=(Math.hypot(d.dx,d.dy)||1)/pz.d0;
+     if(pz.v)setTrackH(pz.lh0*f);else{const cx=(e.touches[0].clientX+e.touches[1].clientX)/2,cur=ZXF||S.zx;zoomAt(clamp(pz.zx0*f,ZMIN,ZMAX)/cur,cx)}},{passive:false});
+   ls.addEventListener('touchend',()=>{pz=null},{passive:true})}
+  /* the canvas grows when you scroll or play towards its end, so it never runs out */
+  const ls0=$('laneScroll');ls0.addEventListener('scroll',ensureBars,{passive:true});setInterval(ensureBars,400);
   $('split').addEventListener('mousedown',e=>{const y0=e.clientY,h0=bottomH;e.preventDefault();
     dragWin(ev=>{bottomH=clamp(h0-(ev.clientY-y0),document.documentElement.classList.contains('phone')?90:120,window.innerHeight-(document.documentElement.classList.contains('phone')?100:200));$('bottom').style.height=bottomH+'px';resizeRoll();renderRoll()})});
   window.addEventListener('resize',()=>{bottomH=clamp(bottomH,90,Math.max(130,window.innerHeight-(document.documentElement.classList.contains('phone')?100:200)));layoutBottom()});
@@ -9569,7 +9599,9 @@ bindRoll();bindSlicer();bind();bindExtras();renderAll();layoutBottom();loadSampl
     try{if(typeof EB!=='undefined'&&EB.ready()){const ok=new Set((EB.info&&EB.info.fx)||EB.fxDefault);
       const stay=S.tracks.filter(t=>!EB.inProject(t)&&!t.frz).map(t=>{const bad=(t.fx||[]).filter(f=>f.on!==false&&!ok.has(f.type)).map(f=>f.type);
         return t.name+' ('+(bad.length?'effect '+[...new Set(bad)].join(', '):'instrument type '+t.type)+')'});
-      r.push(['Tracks kept in the page',stay.length?stay.join(' · '):'none'])}}catch(e){}
+      r.push(['Tracks kept in the page',stay.length?stay.join(' · '):'none']);
+      r.push(['Tracks in the engine',S.tracks.filter(t=>EB.inProject(t)).map(t=>t.name+' ('+EB.instType(t)+')').join(' · ')||'none']);
+      r.push(['Engine traffic','sent '+Object.keys(EB.cnt||{}).map(k=>k+' ×'+EB.cnt[k]).join(', ')+' · loudest level heard '+((EB.peakMax||0)>1e-4?(20*Math.log10(EB.peakMax)).toFixed(1)+' dB':'silence')])}}catch(e){}
     r.push(['Voices','now '+voices.size+' · peak '+DG.peak+' · limit '+CAP+' · released by the limit '+DG.steals]);
     r.push(['Load (oscillators)','now '+wsum()+' · peak '+DG.wpeak+' · budget '+Math.round(bud)+' of '+BASE+' · unison ×'+LITE.u.toFixed(2)+' · lowered '+DG.gov+' times']);
     {const m={};voices.forEach(x=>{const k=x.__tr||'?';(m[k]=m[k]||[0,0]);m[k][0]++;m[k][1]+=x.__w===undefined?2:x.__w});
@@ -9882,7 +9914,7 @@ EB.instParams=t=>{
   return {kit:t.kit||''};
 };
 EB.ready=()=>EB.avail()&&EB.on&&!!EB.info;
-EB.send=o=>{try{window.loopEngine.send(o)}catch(e){}};
+EB.cnt={};EB.send=o=>{try{EB.cnt[o.cmd]=(EB.cnt[o.cmd]||0)+1;window.loopEngine.send(o)}catch(e){EB.cnt.fail=(EB.cnt.fail||0)+1}};
 EB.fxList=a=>(a||[]).map(f=>({type:f.type,on:f.on!==false,p:f.type==='hdist'?Object.assign({},f.p||{},{bpm:S.bpm}):(f.p||{})}));   // Harmonic Distortion needs the tempo for its synced LFO
 EB.sendMap=t=>{const o={};Object.entries(t.sends||{}).forEach(([k,v])=>{if(v>0)o[k]=v});return o};
 EB.build=()=>{
@@ -9942,7 +9974,7 @@ EB.msg=m=>{
   if(m.t==='hello'){const first=!EB.info;EB.info=m;EB.unlazy();EB.on=true;EB.err='';EB.last='';EB.tbSent=['','','',''];EB.wtSent={};EB.smpSent={};EB.kbSent={};EB.syncTables();EB.flush(true);EB.paint();
     if(first&&EB.useAll){try{toast('Native audio engine is on ('+(m.device||'default output')+')')}catch(e){}}
     if(S.playing&&S.tracks.some(t=>t.type==='ls'))EB.startPlay()}
-  else if(m.t==='state'){const p=m.master||[0,0];EB.peak=Math.max(p[0]||0,p[1]||0);EB.paintMeter()}
+  else if(m.t==='state'){const p=m.master||[0,0];EB.peak=Math.max(p[0]||0,p[1]||0);EB.peakMax=Math.max(EB.peakMax||0,EB.peak);EB.paintMeter()}
   else if(m.t==='unsupported'){const k=(m.effects||[]).join(', ');if(k!==EB.warned){EB.warned=k;try{toast('Native engine skips effects it does not have yet: '+k)}catch(e){}}}
   else if(m.t==='wavetable'&&m.error){try{toast('Wavetable not loaded: '+m.error)}catch(e){}}
   else if(m.t==='closed'||m.t==='exit'){EB.on=false;EB.info=null;EB.last='';EB.err=m.t==='exit'?'The engine stopped'+(m.err?': '+String(m.err).slice(-160):''):'The engine connection closed';EB.paint()}

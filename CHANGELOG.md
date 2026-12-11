@@ -1,10 +1,17 @@
 # Changelog
 
+## 1.2.15 (2026-12-11)
+
+### The canvas no longer runs out, and it stretches
+- **The arrange canvas grows.** The ruler and the lanes used to stop after bar 64, even when regions went further. The length now follows the project (last region + 16 bars), the playhead and the scrolling: scroll to the end or let the playhead run past it and more bars appear.
+- **Zoom much wider.** Horizontal zoom goes from 2 to 160 pixels per beat (it was 10 to 90), so a whole long song fits on the screen. **Ctrl/Cmd + wheel** zooms around the pointer (the beat under the pointer stays put), **Z** fits the project, and on a phone or tablet you can **pinch** the canvas: sideways to zoom in time, up and down to change the track height.
+- **Track height.** **Alt + wheel** over the canvas makes the tracks taller or shorter.
+- The sound report now lists the tracks that play in the native engine, how many commands the page sent to it, and the loudest level the engine ever produced, so a silent instrument can be traced to the page or to the engine.
+
 ## 1.2.14 (2026-12-10)
 
 ### Fewer page freezes with long samples
-- A sound report from a Mac showed 28 page freezes (up to 640 ms) with no audio dropouts. The stretch and pitch renderer worked in big blocks on long files (music tracks, vocals), which froze the page for a moment each time. It now works in small slices and gives the page time to draw in between; on a 3-minute sample the longest block fell from 131 ms to 30 ms in a test. Stretching takes a little longer in the background, and the sound is not affected.
-- The sound report now says next to each freeze whether a stretch render was running and which action was done just before it, so the next report points at the cause.
+- The stretch and pitch renderer now works in small slices on long files, so the page does not freeze for hundreds of milliseconds while it renders (the longest block on a 3-minute sample fell from 131 ms to 30 ms in a test). The sound report also shows, next to each freeze, whether a stretch render was running and which action was done just before it.
 
 ## 1.2.13 (2026-12-10)
 
