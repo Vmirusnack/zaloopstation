@@ -5356,7 +5356,7 @@ function hardChainNodes(t,ch){ // called from buildChain
 }
 
 /* ---------------- Kick Designer ---------------- */
-const KICK_DEF={src:'synth',pk:1,plen:400,punch:300,sweep:45,len:260,click:.35,tail:.6,tlen:450,tune:0,drive:.45,clip:.3,mode:'tanh'};
+const KICK_DEF={src:'synth',pk:1,plen:400,fol:1,bpm0:155,punch:300,sweep:45,len:260,click:.35,tail:.6,tlen:450,tune:0,drive:.45,clip:.3,mode:'tanh'};
 const KICK_PRE={
   euphoric:{punch:300,sweep:50,len:280,click:.4,tail:.5,tlen:400,drive:.15,clip:.1,mode:'tanh'},
   hardstyle:{punch:330,sweep:45,len:260,click:.35,tail:.6,tlen:450,drive:.45,clip:.3,mode:'tanh'},
@@ -5376,12 +5376,31 @@ function loadKick(ctx,n){
   const bin=atob(it.b),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
   return ctx._kp[n]=ctx.decodeAudioData(u.buffer).then(b=>ctx._kb[n]=b).catch(e=>{console.warn('Kick sample could not be decoded',e);return null});
 }
-const loadKickPack=ctx=>Promise.all(S.tracks.filter(t=>t.type==='kick'&&kickP(t).src==='pack').map(t=>loadKick(ctx,kickP(t).pk)));
+/* Kicks that follow the tempo. The Zaag samples were made at 155 BPM: at 115 BPM a kick should last longer, at 175 shorter. The sample is time-stretched by
+   original tempo / project tempo (WSOLA, so the pitch stays), then pitched to the note as before. Stretching takes a moment, so the first hits after a tempo
+   change use the unstretched sample until the stretched one is ready. */
+const KFOL_BPM=155,KSTR=new Map();
+const kickFolOf=k=>k.fol===undefined?1:k.fol;
+function kickFit(fol,bpm0){if(fol===0||fol===false)return 1;const q=Math.round(clamp((bpm0||KFOL_BPM)/Math.max(30,S.bpm),.5,2)*100)/100;return Math.abs(q-1)<.015?1:q}
+function kickStrJob(base,pk,q){
+  const key=pk+'|'+q+'|'+base.sampleRate;let j=KSTR.get(key);
+  if(!j){j={buf:null,hook:0};j.p=wsolaStretch(base,q).then(b=>{j.buf=b;return b}).catch(()=>{KSTR.delete(key);return null});KSTR.set(key,j);if(KSTR.size>48)KSTR.delete(KSTR.keys().next().value)}
+  return j;
+}
+function kickStrBuf(pk,q){      // the stretched sample if it is ready (and starts making it if not)
+  const base=typeof ac!=='undefined'&&ac&&ac._kb&&ac._kb[pk];if(!base)return null;if(q===1)return base;
+  const j=kickStrJob(base,pk,q);
+  if(!j.buf&&!j.hook){j.hook=1;j.p.then(b=>{if(b)kickStrDone()})}
+  return j.buf;
+}
+function kickStrDone(){try{kbFlush()}catch(e){}if(typeof EB!=='undefined'&&EB.ready&&EB.ready()){try{EB.syncTables();EB.flush()}catch(e){}}}
+const loadKickPack=ctx=>Promise.all(S.tracks.filter(t=>t.type==='kick'&&kickP(t).src==='pack').map(async t=>{const k=kickP(t),b=await loadKick(ctx,k.pk),q=kickFit(kickFolOf(k),k.bpm0);if(b&&q!==1)await kickStrJob(b,k.pk,q).p;return b}));
 function kickSample(t,k,buf,p,when,vel){
   const v=Math.pow(vel/127,1.2)*.7,out=t.ch.vin||t.ch.in;
   if(t._kv){try{t._kv.kill(when)}catch(e){}}
   const key=(KICK_PACK.find(x=>x.n===k.pk)||{key:'F'}).key,delta=(((p%12)-KEY_PC[key]+18)%12)-6,rate=Math.pow(2,(delta+(k.tune||0))/12);
-  const len=Math.min(buf.duration/rate,(k.plen||400)/1000),g=ac.createGain(),s=ac.createBufferSource();
+  const q0=kickFit(kickFolOf(k),k.bpm0),sb=q0===1?null:kickStrBuf(k.pk,q0),qa=sb?q0:1;if(sb)buf=sb;
+  const len=Math.min(buf.duration/rate,(k.plen||400)*qa/1000),g=ac.createGain(),s=ac.createBufferSource();
   s.buffer=buf;s.playbackRate.value=rate;
   g.gain.setValueAtTime(v,when);g.gain.setValueAtTime(v,when+Math.max(0,len-.008));g.gain.linearRampToValueAtTime(0,when+len);   // short fade so a cut-off tail does not click
   s.connect(g);g.connect(out);s.start(when);s.stop(when+len+.02);
@@ -5510,7 +5529,7 @@ const KICK_SPEC=[
   {k:'len',label:'Body',min:60,max:600,def:260,log:1,u:'ms'},{k:'click',label:'Click',min:0,max:1,def:.35,u:'pct'},
   {k:'tail',label:'Tail',min:0,max:1,def:.6,u:'pct'},{k:'tlen',label:'Tail length',min:80,max:1400,def:450,log:1,u:'ms'},
   {k:'tune',label:'Tune',min:-12,max:12,def:0,u:'st'},{k:'drive',label:'Drive',min:0,max:1,def:.45,u:'pct'},{k:'clip',label:'Clip',min:0,max:1,def:.3,u:'pct'}];
-const KICKPK_SPEC=[{k:'tune',label:'Tune',min:-12,max:12,def:0,u:'st'},{k:'plen',label:'Length',min:80,max:500,def:400,log:1,u:'ms'},{k:'drive',label:'Drive',min:0,max:1,def:0,u:'pct'},{k:'clip',label:'Clip',min:0,max:1,def:0,u:'pct'}];
+const KICKPK_SPEC=[{k:'tune',label:'Tune',min:-12,max:12,def:0,u:'st'},{k:'plen',label:'Length',min:80,max:500,def:400,log:1,u:'ms'},{k:'bpm0',label:'Original tempo',min:60,max:220,def:155,u:'n',step:1},{k:'drive',label:'Drive',min:0,max:1,def:0,u:'pct'},{k:'clip',label:'Clip',min:0,max:1,def:0,u:'pct'}];
 const HS_SPEC=[
   {k:'uni',label:'Voices',min:1,max:9,def:3,u:'n',step:1},{k:'det',label:'Detune',min:0,max:60,def:14,u:'ct'},{k:'wid',label:'Width',min:0,max:1,def:.6,u:'pct'},
   {k:'sub',label:'Sub',min:0,max:1,def:0,u:'pct'},{k:'fm',label:'FM',min:0,max:1,def:0,u:'pct'},{k:'fmr',label:'FM ratio',min:.5,max:8,def:2,u:'x'},
@@ -5550,6 +5569,7 @@ function mountInst(t){
     if(k.src==='pack'){
       box.appendChild(selRow('Sample',Object.fromEntries(KICK_PACK.map(x=>[x.n,x.n+' · '+x.key])),String(k.pk),v=>{k.pk=+v;if(ac)loadKick(ac,k.pk).then(()=>auditionTrack(t,53,.8));else auditionTrack(t,53,.8);changed()}));
       box.appendChild(selRow('Distortion',{tanh:'Soft',hard:'Hard clip',fold:'Fold'},k.mode,v=>{k.mode=v;applyDrive(t);changed()}));
+      box.appendChild(selRow('Follow tempo',{1:'On (stretch to the tempo)',0:'Off'},String(kickFolOf(k)),v=>{k.fol=+v;if(ac)loadKickPack(ac).then(()=>auditionTrack(t,53,.8));changed()}));
       box.appendChild(instRows(t,k,KICKPK_SPEC,key=>{if(key==='drive'||key==='clip')applyDrive(t)}));
       const b=document.createElement('div');b.className='btnrow';b.innerHTML='<button class="mini">▶ Audition</button>';b.firstChild.onclick=()=>auditionTrack(t,53,.8);box.appendChild(b);
       const hint=document.createElement('div');hint.className='eqhint';hint.style.margin='6px 0 0';hint.textContent='Each sample is tuned to the key in its name (F, G, E, B, A). Other notes play it pitched up or down, so a melody in the kick region gives a melodic kick. The sample is already clipped, so Drive and Clip start at zero.';box.appendChild(hint);
@@ -8540,12 +8560,27 @@ function kbRender(kb,sr,pc,smp,stem){
 
 /* ---------------- cache and playback ---------------- */
 const KBC=new Map();
-const kbHash=t=>{const kb=kbP(t);return JSON.stringify(kb)};
+/* Kick Builder follows the tempo too: the whole kick (and the length of the layers that carry its body, tail and rumble) is scaled by original tempo / project tempo; sample layers are time-stretched first */
+const kbFolQ=kb=>kickFit(kb.fol===undefined?1:kb.fol,kb.bpm0);
+const kbHash=t=>{const kb=kbP(t),q=kbFolQ(kb);return JSON.stringify(kb)+(q!==1?'|q'+q:'')};
+function kbEff(kb,q){
+  if(q===1)return kb;const e=JSON.parse(JSON.stringify(kb));e.len=kb.len*q;
+  for(const [k] of KB_LAYERS){const l=e[k];if(!l)continue;if((k==='body'||k==='tail'||k==='rumble'||l.src!=='syn')&&l.len!=null)l.len=l.len*q;if(k==='rumble'&&l.dl!=null)l.dl=l.dl*q}
+  return e;
+}
+function kbStrSm(sm,q){      // a sample layer stretched in time (pitch kept), or null while it is being made
+  const key='kb|'+(sm.name||'')+'|'+sm.data.length+'|'+sm.sr+'|'+q;let j=KSTR.get(key);
+  if(!j){j={buf:null,hook:0};
+    const b=new AudioBuffer({length:sm.data.length,numberOfChannels:1,sampleRate:sm.sr});b.copyToChannel(sm.data instanceof Float32Array?sm.data:new Float32Array(sm.data),0);
+    j.p=wsolaStretch(b,q).then(r=>{j.buf=r;return r}).catch(()=>{KSTR.delete(key);return null});KSTR.set(key,j);if(KSTR.size>48)KSTR.delete(KSTR.keys().next().value)}
+  if(!j.buf){if(!j.hook){j.hook=1;j.p.then(r=>{if(r)kickStrDone()})}return null}
+  return {data:j.buf.getChannelData(0),sr:sm.sr,pc:sm.pc,cents:sm.cents,name:sm.name};
+}
 function kbFlush(){KBC.clear();kbDrawSoon()}
-function kbSmps(t){const o={},kb=kbP(t);let miss=false;for(const [k] of KB_LAYERS){const l=kb[k];if(!l.on||l.src==='syn')continue;const s=kbSampleFor(t,k);if(s)o[k]=s;else if(l.src==='pack')miss=true}return {o,miss}}
+function kbSmps(t){const o={},kb=kbP(t),q=kbFolQ(kb);let miss=false;for(const [k] of KB_LAYERS){const l=kb[k];if(!l.on||l.src==='syn')continue;let s=kbSampleFor(t,k);if(s&&q!==1){s=kbStrSm(s,q);if(!s)miss=true}if(s)o[k]=s;else if(l.src==='pack')miss=true}return {o,miss,eff:kbEff(kb,q)}}
 function kbGet(t,pc,sr){
   const key=t.id+'|'+sr+'|'+pc,h=kbHash(t),c=KBC.get(key);if(c&&c.h===h)return c.r;
-  const {o,miss}=kbSmps(t),r=kbRender(kbP(t),sr,pc,o);if(!miss)KBC.set(key,{h,r});return r;
+  const {o,miss,eff}=kbSmps(t),r=kbRender(eff,sr,pc,o);if(!miss)KBC.set(key,{h,r});return r;
 }
 function kbVoice(t,p,when,vel){
   const kb=kbP(t),pc=kb.pm==='fixed'?kb.root:((p%12)+12)%12,r=kbGet(t,pc,ac.sampleRate);if(!r||!r.data.length)return null;
@@ -8794,6 +8829,7 @@ function renderKb(){
   wtSelect(mk2,'Key',KB_KEYS.map((k,i)=>[i,k]),kb.root,v=>{kb.root=+v;kbChanged();kbDraw()});
   wtSelect(mk2,'Notes',[['follow','Follow the note'],['fixed','Always the key']],kb.pm,v=>{kb.pm=v});
   wtKnob(mk2,'Tune',kb,'tune',{min:-12,max:12,def:0,f:KBF.st},kbChanged);wtKnob(mk2,'Length',kb,'len',{min:150,max:1500,def:400,log:1,f:KBF.ms},kbChanged);
+  wtSelect(mk2,'Follow tempo',[[1,'On'],[0,'Off']],kb.fol===undefined?1:kb.fol,v=>{kb.fol=+v;kbChanged()});wtKnob(mk2,'Original tempo',kb,'bpm0',{min:60,max:220,def:155,step:1,f:v=>Math.round(v)+' BPM'},kbChanged);
   wtKnob(mk2,'Volume',kb,'vol',{min:0,max:1.2,def:.8,f:KBF.pct},()=>{});
   wtSelect(mk2,'Loudness',[[1,'Match (autogain)'],[0,'As rendered']],kb.ag?1:0,v=>{kb.ag=+v;kbChanged()});
   const ds=wtSec(r3,'Distortion'),dk=document.createElement('div');dk.className='wtk';ds.appendChild(dk);
@@ -8812,8 +8848,8 @@ function kbPlaceClip(t,name,res,start){
   const spb=60/S.bpm,len=Math.max(.25,Math.ceil(buf.duration/spb*4)/4),r=newRegion(start,len,name);r.clip=id;r.clipName=name+'.wav';r.off=0;r.gain=0;tr.regions.push(r);return tr;
 }
 function kbStems(t){
-  initAudio();if(!ac)return;const kb=kbP(t),{o}=kbSmps(t),start=Math.floor(headPos());pushUndo();let n=0;
-  for(const [k,nm] of KB_LAYERS){if(!kb[k].on)continue;const r=kbRender(kb,ac.sampleRate,kb.root,o,k);kbPlaceClip(t,t.name+' · '+nm,r,start);n++}
+  initAudio();if(!ac)return;const kb=kbP(t),{o,eff}=kbSmps(t),start=Math.floor(headPos());pushUndo();let n=0;
+  for(const [k,nm] of KB_LAYERS){if(!kb[k].on)continue;const r=kbRender(eff,ac.sampleRate,kb.root,o,k);kbPlaceClip(t,t.name+' · '+nm,r,start);n++}
   if(!n){toast('All layers are off');return}applyMix();renderAll();changed();toast(n+' stems on new audio tracks. They are the layers before the distortion')
 }
 function kbToAudio(t){
@@ -10100,7 +10136,8 @@ EB.lanes=t=>{
   return out;
 };
 EB.instType=t=>t.type==='kick'&&kickP(t).src==='pack'?'kickpk':t.type==='kb'?'kbs':t.type;   // a kick from the sample pack is its own engine instrument
-EB.packReady=t=>{try{return !!(ac&&ac._kb&&ac._kb[kickP(t).pk])}catch(e){return false}};   // the sample must be decoded first, so it can be sent to the engine
+EB.packFit=t=>{const k=kickP(t),q=kickFit(kickFolOf(k),k.bpm0),sb=q===1?null:kickStrBuf(k.pk,q);return {q,sb,id:sb?Math.round(q*100)*1000+k.pk:k.pk}};   // the stretched sample gets its own id in the engine
+EB.packReady=t=>{try{const ok=!!(ac&&ac._kb&&ac._kb[kickP(t).pk]);if(ok)EB.packFit(t);return ok}catch(e){return false}};   // packFit also starts the stretch; until it is ready the plain sample plays   // the sample must be decoded first, so it can be sent to the engine
 EB.kbBase=t=>{EB.kbSlots=EB.kbSlots||{};if(EB.kbSlots[t.id]==null)EB.kbSlots[t.id]=Object.keys(EB.kbSlots).length;return 1000+EB.kbSlots[t.id]*16};   // Kick Builder: the page renders the kick of each pitch class and sends it as sample base+pc
 EB.kbReady=t=>{try{return !kbSmps(t).miss}catch(e){return false}};
 EB.kbSend=(t,pc)=>{
@@ -10129,7 +10166,7 @@ EB.inProject=t=>!t.frz&&(t.type==='ls'||(S.playing?EB.frozen.has(t.id):(EB.useAl
 EB.has=()=>S.tracks.some(EB.wants);
 EB.instParams=t=>{
   if(t.type==='kb'){const k=kbP(t);return {base:EB.kbBase(t),root:k.pm==='fixed'?(k.root|0):-1,vol:k.vol==null?1:k.vol}}
-  if(t.type==='kick'&&kickP(t).src==='pack'){const k=kickP(t),it=KICK_PACK.find(x=>x.n===k.pk)||{key:'F'};return {pk:k.pk,key:KEY_PC[it.key],tune:k.tune||0,plen:k.plen||400,drive:k.drive||0,clip:k.clip||0,mode:k.mode||'tanh'}}
+  if(t.type==='kick'&&kickP(t).src==='pack'){const k=kickP(t),it=KICK_PACK.find(x=>x.n===k.pk)||{key:'F'};const f=EB.packFit(t);return {pk:f.id,key:KEY_PC[it.key],tune:k.tune||0,plen:(k.plen||400)*(f.sb?f.q:1),drive:k.drive||0,clip:k.clip||0,mode:k.mode||'tanh'}}
   if(t.type==='kick'){const k=kickP(t),o={};['punch','sweep','len','click','tail','tlen','tune','drive','clip','mode'].forEach(x=>o[x]=k[x]);return o}
   if(t.type==='hard')return Object.assign({},hardP(t));
   if(t.type==='sfx')return Object.assign({},SFX_DEF,t.sx||{});
@@ -10182,8 +10219,8 @@ EB.syncTables=()=>{
   // kick-pack samples (decoded by the page) go to the engine once each
   EB.smpSent=EB.smpSent||{};
   S.tracks.forEach(t=>{if(t.type!=='kick'||kickP(t).src!=='pack'||!EB.packReady(t))return;
-    const pk=kickP(t).pk;if(EB.smpSent[pk])return;EB.smpSent[pk]=1;
-    try{const b=ac._kb[pk];EB.send({cmd:'sample',id:pk,rate:b.sampleRate,l:EB.wtB64(b.getChannelData(0)),r:b.numberOfChannels>1?EB.wtB64(b.getChannelData(1)):''})}catch(e){EB.smpSent[pk]=0}});
+    const f=EB.packFit(t),pk=f.id;if(EB.smpSent[pk])return;EB.smpSent[pk]=1;
+    try{const b=f.sb||ac._kb[kickP(t).pk];EB.send({cmd:'sample',id:pk,rate:b.sampleRate,l:EB.wtB64(b.getChannelData(0)),r:b.numberOfChannels>1?EB.wtB64(b.getChannelData(1)):''})}catch(e){EB.smpSent[pk]=0}});
   for(let i=0;i<4;i++){const u=S.lsUser&&S.lsUser[i],key=u?u.b64.length+':'+u.b64.slice(0,48)+':'+u.name:'';
     if(EB.tbSent[i]===key)continue;EB.tbSent[i]=key;if(u)EB.send({cmd:'wavetable',slot:i,name:u.name,data:u.b64})}
 };
@@ -11201,6 +11238,7 @@ const I18N=(()=>{
   Object.assign(DICT,{"Sample Editor": "Редактор семпла", "Zoom to region": "Масштаб до регіону", "Show all": "Показати все", "Snap to zero crossing": "Прилипання до нульового переходу", "To Slicer Track": "У трек Slicer", "Sample Editor…": "Редактор семпла…", "Convert to Slicer Track": "Перетворити на трек Slicer", "Nothing to convert": "Нічого перетворювати", "Made a Slicer track from this sample and cut it into 16 slices": "Зроблено трек Slicer із цього семпла й нарізано на 16 частин", "The audio of this region is still loading": "Звук цього регіону ще завантажується", "(looped: the end handle sets the loop length)": "(цикл: кінцевий маркер задає довжину циклу)", "End": "Кінець"});
   Object.assign(DICT,{"Snap step for moving, resizing and stretching regions. Hold Shift while dragging for no snap": "Крок прив'язки для переміщення, зміни довжини та розтягування регіонів. Утримуйте Shift під час перетягування, щоб вимкнути прив'язку", "½ bar": "½ такту", "½ beat": "½ біта", "¼ beat": "¼ біта", "⅛ beat": "⅛ біта", "½ Beat": "½ біта", "¼ Beat": "¼ біта", "⅛ Beat": "⅛ біта", "¾ Beat": "¾ біта", "{n} Bar": ["{n} такт", "{n} такти", "{n} тактів"], "{n} Bars": ["{n} такт", "{n} такти", "{n} тактів"], "{n} Beat": ["{n} біт", "{n} біти", "{n} бітів"], "{n} Beats": ["{n} біт", "{n} біти", "{n} бітів"], "{n} ms": "{n} мс", "{n} s": "{n} с", "Split Here": "Розрізати тут", "Split at Playhead": "Розрізати на курсорі", "Split Every Bar": "Розрізати по тактах", "Split Every 2 Beats": "Розрізати кожні 2 біти", "Split Every Beat": "Розрізати по бітах", "Split Every ½ Beat": "Розрізати кожні ½ біта", "Glue with Next Region": "З'єднати з наступним регіоном", "Copy": "Копіювати", "Paste at Playhead": "Вставити на курсор", "Alt-drag": "Alt + перетягнути", "Mute Region": "Вимкнути регіон", "✓ Mute Region": "✓ Вимкнути регіон", "Move to Playhead": "Перемістити на курсор", "Loop Region": "Зациклити регіон", "✓ Loop Region": "✓ Зациклити регіон", "Loop Length: {s}": "Довжина циклу: {s}", "Time Stretch": "Розтягування в часі", "Off (original speed)": "Вимк. (оригінальна швидкість)", "✓ Off (original speed)": "✓ Вимк. (оригінальна швидкість)", "Follow Tempo (keep pitch)": "За темпом (висота зберігається)", "✓ Follow Tempo (keep pitch)": "✓ За темпом (висота зберігається)", "✓ Speed (pitch follows)": "✓ Швидкість (висота змінюється)", "Match Project Tempo (detect BPM)": "Підігнати до темпу проєкту (визначити BPM)", "Sample BPM × 2": "BPM семпла × 2", "Sample BPM ÷ 2": "BPM семпла ÷ 2", "Fit Sample to": "Підігнати семпл до", "Fit Region to Sample": "Підігнати регіон під семпл", "Tip: Alt-drag the right edge of the region": "Порада: Alt + перетягніть правий край регіону", "Reset Pitch": "Скинути висоту", "+1 Semitone": "+1 півтон", "−1 Semitone": "−1 півтон", "+12 (Octave Up)": "+12 (октава вгору)", "−12 (Octave Down)": "−12 (октава вниз)", "Normalize": "Нормалізувати", "Reset to 0 dB": "Скинути до 0 dB", "Fade In": "Наростання", "Fade Out": "Згасання", "✓ Off": "✓ Вимк.", "Reverse": "Реверс", "Open in Piano Roll": "Відкрити в піано-ролі", "Bounce and Freeze": "Бонс і заморожування", "Paste Here": "Вставити сюди", "Import Audio File…": "Імпортувати аудіофайл…", "New Region Here": "Новий регіон тут", "Stretch Tool": "Інструмент розтягування", "Drag a region to the left or right to stretch it to a new length: a sample keeps its pitch, MIDI notes are stretched with it. Also: Alt-drag the right edge with the Pointer": "Тягніть регіон вліво чи вправо, щоб розтягнути його до нової довжини: семпл зберігає висоту, ноти MIDI розтягуються разом із ним. Також: Alt + перетягування правого краю вказівником", "Move and resize regions. Alt-drag copies. Alt-drag the right edge of a region stretches it": "Переміщення та зміна довжини регіонів. Alt + перетягування копіює. Alt + перетягування правого краю регіону розтягує його", "Notes stretched ×{n}": "Ноти розтягнуто ×{n}", "Stretched to {n} BPM. The pitch is kept": "Розтягнуто до {n} BPM. Висота зберігається", "Stretched to {n} BPM. Speed mode: the pitch follows": "Розтягнуто до {n} BPM. Режим швидкості: висота змінюється разом з нею", "Region reversed": "Регіон розгорнуто назад", "Nothing to reverse": "Нічого розгортати", "This region is silent": "Цей регіон мовчить", "Normalized: gain {n} dB": "Нормалізовано: підсилення {n} dB", "Normalized: gain -{n} dB": "Нормалізовано: підсилення −{n} dB", "Normalized: gain {n} dB (limit reached)": "Нормалізовано: підсилення {n} dB (досягнуто межу)", "Normalized: gain -{n} dB (limit reached)": "Нормалізовано: підсилення −{n} dB (досягнуто межу)", "Sample fitted to {n} bar ({n} BPM)": "Семпл підігнано до {n} такту ({n} BPM)", "Sample fitted to {n} bars ({n} BPM)": ["Семпл підігнано до {n} такту ({n} BPM)", "Семпл підігнано до {n} тактів ({n} BPM)", "Семпл підігнано до {n} тактів ({n} BPM)"], "That length is too far from the sample's own length": "Ця довжина надто далека від власної довжини семпла", "Sample tempo {n} BPM. The sample now follows the project tempo": "Темп семпла {n} BPM. Тепер семпл іде за темпом проєкту", "The region is shorter than one step": "Регіон коротший за один крок", "That would make too many pieces": "Вийде забагато частин", "Split into {n} pieces": ["Розрізано на {n} частину", "Розрізано на {n} частини", "Розрізано на {n} частин"], "Audio regions can only be pasted on an audio track": "Аудіорегіони можна вставляти лише на аудіотрек", "MIDI regions cannot be pasted on an audio track": "MIDI-регіони не можна вставляти на аудіотрек", "Pasted": "Вставлено", "Samples in the arranger": "Семпли в аранжуванні", "Right-click a sample (audio region) for the full menu: Split (here, at the playhead, every bar or beat), Cut, Copy, Paste, Duplicate, Time Stretch, Pitch, Gain with Normalize, Fades, Reverse and Bounce. Right-click an empty lane to paste or add a region. The Snap box next to the Pointer sets the step for moving and resizing (from a bar down to ⅛ beat); hold Shift while dragging for no snap. Hold Alt (Option on a Mac) and drag the right edge of a sample to stretch it to a new length: the pitch stays and the tempo of the sample follows. On a phone or tablet choose the Stretch Tool (key 7) and drag the sample. MIDI regions stretch the same way and their notes stretch with them. Double-click a sample to open the Sample Editor: drag the start and end handles (they snap to zero crossings, hold Shift for no snap), zoom with the wheel, normalize or reverse it, or send it to a new Slicer track.": "Клацніть правою кнопкою на семплі (аудіорегіоні), щоб побачити повне меню: Розрізати (тут, на курсорі, по тактах чи бітах), Вирізати, Копіювати, Вставити, Дублювати, Розтягування в часі, Висота, Підсилення з нормалізацією, Наростання/згасання, Реверс і Бонс. Права кнопка на порожній доріжці вставляє або додає регіон. Поле Snap поруч із вказівником задає крок переміщення та зміни довжини (від такту до ⅛ біта); утримуйте Shift під час перетягування, щоб вимкнути прив'язку. Утримуйте Alt (Option на Mac) і тягніть правий край семпла, щоб розтягнути його до нової довжини: висота зберігається, а темп семпла підлаштовується. На телефоні чи планшеті оберіть Інструмент розтягування (клавіша 7) і тягніть семпл. MIDI-регіони розтягуються так само, а їхні ноти розтягуються разом із ними. Двічі клацніть семпл, щоб відкрити Sample Editor: тягніть початок і кінець (вони прилипають до нульових переходів, Shift вимикає прив'язку), масштабуйте колесом, нормалізуйте чи розверніть семпл або відправте його в новий трек Slicer."});
   Object.assign(DICT,{"Peak in": "Пік вх.", "Peak out": "Пік вих.", "Clipped by": "Зрізано на", "ceiling": "стеля", "in (dB)": "вхід (дБ)", "out": "вихід", "Preview: a sine at −6 dB through the clipper. Grey is the same wave without clipping": "Приклад: синусоїда −6 dB через кліпер. Сірим показано ту саму хвилю без кліпінгу", "Play the track to see its level here.": "Увімкніть відтворення, щоб побачити тут рівень доріжки.", "This track plays in the native engine, so the live level is not shown. The curves are the same.": "Ця доріжка грає в нативному двигуні, тому живий рівень не показано. Криві ті самі.", "Level display. Drag the line to set the ceiling": "Індикація рівня. Потягніть лінію, щоб задати стелю", "Transfer curve in dB. Drag the handle to set drive and ceiling": "Крива передачі в дБ. Потягніть ручку, щоб задати драйв і стелю", "Transfer curve": "Крива передачі", "Clipping": "Кліпінг", "Symmetry": "Симетрія", "DC filter": "DC-фільтр", "Oversampling": "Оверсемплінг", "Classic (old)": "Класичний (старий)", "Hard (knee)": "Жорсткий (з коліном)", "Soft (tanh)": "М'який (tanh)", "Cubic": "Кубічний", "Classic": "Класичний", "Open the clipper": "Відкрити кліпер", "On": "Увімк.", "Peak shave (clean)": "Зрізання піків (чисто)", "Loud master clip": "Гучний мастер-кліп", "Kick clip": "Кліп кіка", "Warm soft clip": "Теплий м'який кліп", "Smooth cubic": "Плавний кубічний", "Asymmetric tube-ish": "Асиметричний, як лампа", "Crush it": "Розчавити", "Classic (the old Clipper)": "Класичний (старий Clipper)"});
+  Object.assign(DICT,{"On (stretch to the tempo)": "Увімк. (розтяг під темп)", "Original tempo": "Оригінальний темп"});
   let lang='en',obs=null,bulk=false;
   const cache=new Map(),nodeRec=new WeakMap(),attrRec=new WeakMap(),htmlRec=new WeakMap(),pats=[];
   for(const k in DICT){if(k.indexOf('{s}')<0)continue;

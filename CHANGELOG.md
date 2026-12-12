@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.17 (2026-12-12)
+
+### Kicks follow the tempo
+- **Zaag kicks no longer end too early at a slower tempo.** The samples were made at 155 BPM. Kick Designer (sample pack) and Kick Builder now have **Follow tempo** (on by default) and **Original tempo** (155 BPM): the kick is time-stretched by original tempo / project tempo, so at 115 BPM it lasts 35 % longer and at 175 BPM it is 11 % shorter, and the pitch does not change (WSOLA stretch, then the usual tuning to the note). Switch it off for the old fixed length.
+- In Kick Builder the length, the punch, tail and rumble layers and any sample layers are scaled; click, transient and crunch stay as short as they were.
+- It works in the native engine too (the page sends the stretched sample), and in the export. The first hits after a tempo change use the plain sample for a moment while the stretched one is made.
+
 ## 1.2.16 (2026-12-11)
 
 ### A real Clipper, in the native engine
