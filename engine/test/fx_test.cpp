@@ -256,6 +256,21 @@ int main()
         check (std::fabs (db (rms (og.first, 20000, N) / rms (flat.first, 20000, N)) + 6.0) < 0.2, "imager: the output gain applies");
         (void) md;
     }
+    // the live probe: the page watches an insert and gets back its last samples
+    {
+        auto fx = makeFx (FxType::Imager, SR); FxSpec p; p.init (FxType::Imager);
+        auto* pr = fx->probe(); check (pr != nullptr, "probe: the imager offers a live view");
+        std::vector<float> L (512, 0.5f), R (512, -0.25f);
+        fx->process (L.data(), R.data(), 512, p);
+        std::vector<float> o; float ip = 0, op = 0; pr->read (o, 256, ip, op);
+        check (ip == 0 && op == 0, "probe: nothing is captured while nobody watches");
+        pr->on.store (true);
+        for (int k = 0; k < 8; ++k) { std::fill (L.begin(), L.end(), 0.5f); std::fill (R.begin(), R.end(), -0.25f); fx->process (L.data(), R.data(), 512, p); }
+        pr->read (o, 256, ip, op);
+        check (std::fabs (ip - 0.5f) < 1e-6 && op > 0.1f && o.size() == 1024 && std::fabs (o[0] - 0.5f) < 1e-6 && std::fabs (o[256] + 0.25f) < 1e-6, "probe: the input and the output of the last blocks are kept");
+        auto cl = makeFx (FxType::Clip, SR); check (cl->probe() != nullptr, "probe: the clipper offers a live view too");
+        auto eq = makeFx (FxType::ProEq, SR); check (eq->probe() == nullptr, "probe: other effects do not");
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

@@ -257,6 +257,7 @@ private:
             else if (cmd == "panic") r.panic();
             else if (cmd == "seek") r.seekBeats ((double) m.getProperty ("beats", 0.0));
             else if (cmd == "note") r.liveNote ((int) m.getProperty ("track", 0), (int) m.getProperty ("pitch", 60), (float) (double) m.getProperty ("vel", 0.8), (bool) m.getProperty ("on", true));
+            else if (cmd == "probe") r.setProbe ((int) m.getProperty ("kind", 0), (int) m.getProperty ("id", 0), (int) m.getProperty ("fx", 0));
             else if (cmd == "devices")
             {
                 juce::Array<juce::var> list;
@@ -297,7 +298,13 @@ private:
                     lastState = now;
                     float ml = 0, mr = 0; app.renderer.readMaster (ml, mr);
                     juce::Array<juce::var> tr; for (int i = 0, nt = app.nTracks.load(); i < nt; ++i) tr.add ((double) app.renderer.readTrackPeak (i));
-                    send (obj ({ { "t", "state" }, { "playing", app.renderer.playing() }, { "pos", app.renderer.positionBeats() }, { "master", juce::Array<juce::var> { (double) ml, (double) mr } }, { "tracks", tr } }));
+                    juce::var st = obj ({ { "t", "state" }, { "playing", app.renderer.playing() }, { "pos", app.renderer.positionBeats() }, { "master", juce::Array<juce::var> { (double) ml, (double) mr } }, { "tracks", tr } });
+                    {   // the watched insert (the page's Imager and Clipper windows): last 1024 output samples of L and R and the peaks going in and coming out
+                        std::vector<float> pv; float ip = 0, op = 0;
+                        if (app.renderer.readProbe (pv, 1024, ip, op))
+                            st.getDynamicObject()->setProperty ("probe", obj ({ { "l", juce::Base64::toBase64 (pv.data() + 2 * 1024, 1024 * sizeof (float)) }, { "r", juce::Base64::toBase64 (pv.data() + 3 * 1024, 1024 * sizeof (float)) }, { "ip", (double) ip }, { "op", (double) op } }));
+                    }
+                    send (st);
                 }
             }
         }

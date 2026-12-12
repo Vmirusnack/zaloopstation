@@ -355,6 +355,7 @@ public:
         pl->loopStart = (int64_t) std::llround (pl->proj.loopStart * pl->spb);
         pl->loopEnd = std::max (pl->loopStart + 1, (int64_t) std::llround (pl->proj.loopEnd * pl->spb));
         fxPool = std::move (nextFx); instPool = std::move (nextInst);
+        resolveProbe();
         const Plan* raw = pl.get();
         plans.push_back (std::move (pl));
         plan.store (raw, std::memory_order_release);
@@ -379,6 +380,20 @@ public:
     bool playing() const { return isPlaying.load(); }
     // peak since the last call (0..), per track index of the current project; index -1 = master (L/R in a, b)
     void readMaster (float& l, float& r) { l = mPeakL.exchange (0.0f); r = mPeakR.exchange (0.0f); }
+    // live view of one effect for the page: kind 1 = track, 2 = bus, 3 = master, id = its id, fx = the index of the insert; kind 0 switches it off
+    void setProbe (int kind, int id, int fx)
+    {
+        std::lock_guard<std::mutex> lk (mtx);
+        { std::lock_guard<std::mutex> pl (probeMtx); if (probeFx) if (auto* r = probeFx->probe()) r->on.store (false); probeFx.reset(); }
+        pKind = kind; pId = id; pIdx = fx; resolveProbe();
+    }
+    bool readProbe (std::vector<float>& out, int n, float& inPeak, float& outPeak)
+    {
+        std::lock_guard<std::mutex> pl (probeMtx);
+        if (! probeFx) return false;
+        auto* r = probeFx->probe(); if (r == nullptr) return false;
+        r->read (out, n, inPeak, outPeak); return true;
+    }
     float readTrackPeak (int idx) { return idx >= 0 && idx < kMaxTracks ? tPeak[idx].exchange (0.0f) : 0.0f; }
 
     // ---- audio thread --------------------------------------------------------------------------------------------
@@ -608,6 +623,16 @@ private:
     std::unordered_map<int, std::unique_ptr<TrackRt>> pool;
     std::unordered_map<int, std::unique_ptr<BusRt>> busPool;
     FxMap fxPool; InstMap instPool;
+    std::mutex probeMtx; std::shared_ptr<Fx> probeFx; int pKind = 0, pId = 0, pIdx = 0;
+    void resolveProbe()       // mtx is held; the effect instance may be new after a project update
+    {
+        if (pKind <= 0) return;
+        const int64_t key = ((int64_t) pKind << 56) ^ ((int64_t) pId << 16) ^ (int64_t) pIdx;
+        auto it = fxPool.find (key); std::lock_guard<std::mutex> pl (probeMtx);
+        if (it == fxPool.end() || ! it->second.second || it->second.second->probe() == nullptr) { probeFx.reset(); return; }
+        if (probeFx != it->second.second) { if (probeFx) if (auto* o = probeFx->probe()) o->on.store (false); probeFx = it->second.second; }
+        probeFx->probe()->on.store (true);
+    }
     Project lastProj; bool haveLast = false; std::unordered_map<int, std::array<std::shared_ptr<const WtTable>, 2>> wtTabs; std::unordered_map<int, std::shared_ptr<const Sample>> samples;
     std::vector<std::unique_ptr<Plan>> plans;
     std::atomic<const Plan*> plan { nullptr };

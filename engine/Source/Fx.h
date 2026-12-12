@@ -9,6 +9,7 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -144,10 +145,38 @@ struct Biquad
     void reset() { z1[0] = z1[1] = z2[0] = z2[1] = 0; }
 };
 
+// Live view of an effect for the page's windows (the Imager's vectorscope, the Clipper's level display): the last samples going in and coming out of one
+// effect, kept only while the page has asked for them. Written by the audio thread, read by the host thread; a torn read only shows as a stray dot.
+struct ProbeRing
+{
+    static constexpr int N = 2048, M = N - 1;
+    std::atomic<bool> on { false }; std::atomic<int> w { 0 };
+    std::vector<float> d, tin;
+    ProbeRing() { d.assign ((size_t) N * 4, 0.0f); tin.assign (8192, 0.0f); }
+    void begin (const float* l, const float* r, int n) { if ((int) tin.size() < n * 2) tin.assign ((size_t) n * 2, 0.0f); std::memcpy (tin.data(), l, sizeof (float) * (size_t) n); std::memcpy (tin.data() + n, r, sizeof (float) * (size_t) n); }
+    void end (const float* l, const float* r, int n)
+    {
+        const int w0 = w.load (std::memory_order_relaxed);
+        for (int i = 0; i < n; ++i) { const size_t k = (size_t) ((w0 + i) & M); d[k] = tin[(size_t) i]; d[N + k] = tin[(size_t) (n + i)]; d[2 * N + k] = l[i]; d[3 * N + k] = r[i]; }
+        w.store ((w0 + n) & M, std::memory_order_release);
+    }
+    // the last n samples (n <= N) as inL, inR, outL, outR one after the other; also the peaks of the input and of the output
+    void read (std::vector<float>& out, int n, float& inPeak, float& outPeak) const
+    {
+        n = std::min (n, N); out.assign ((size_t) n * 4, 0.0f); const int w1 = w.load (std::memory_order_acquire); inPeak = outPeak = 0;
+        for (int c = 0; c < 4; ++c) for (int i = 0; i < n; ++i)
+        {
+            const float v = d[(size_t) c * N + (size_t) ((w1 - n + i + N) & M)]; out[(size_t) c * n + (size_t) i] = v;
+            if (c < 2) inPeak = std::max (inPeak, std::fabs (v)); else outPeak = std::max (outPeak, std::fabs (v));
+        }
+    }
+};
+
 class Fx
 {
 public:
     virtual ~Fx() = default;
+    virtual ProbeRing* probe() { return nullptr; }          // effects the page can watch live return their ring
     virtual void prepare (double sampleRate) { sr = sampleRate; }
     virtual void process (float* L, float* R, int n, const FxSpec& p) = 0;
     // same as process(), with a key signal (another track's sound) for effects that can listen to one; the others ignore it
@@ -1097,6 +1126,7 @@ public:
     void process (float* L, float* R, int n, const FxSpec& p) override
     {
         if ((int) bl.size() < n) { bl.assign ((size_t) n, 0.0f); br.assign ((size_t) n, 0.0f); }
+        const bool watch = pr.on.load (std::memory_order_relaxed); if (watch) pr.begin (L, R, n);
         const float mode = std::floor (p.v[4] + 0.5f), soft = p.v[2], sym = p.v[5];
         if (! haveCurve || mode != cMode || soft != cSoft || sym != cSym)
         {
@@ -1126,7 +1156,9 @@ public:
             if (dc) { wl = hp.run (0, wl); wr = hp.run (1, wr); } else { hp.run (0, wl); hp.run (1, wr); }
             L[i] = (float) (L[i] * gDry + wl * gWet); R[i] = (float) (R[i] * gDry + wr * gWet);
         }
+        if (watch) pr.end (L, R, n);
     }
+    ProbeRing* probe() override { return &pr; }
 private:
     static constexpr int kN = 4096, kDly = 178;      // 177 samples of extra delay
     float look (float x) const
@@ -1134,7 +1166,7 @@ private:
         const float q = (std::max (-1.0f, std::min (1.0f, x)) + 1.0f) * 0.5f * (kN - 1); const int i = (int) q; const float f = q - (float) i;
         return i >= kN - 1 ? curve[kN - 1] : curve[i] * (1 - f) + curve[i + 1] * f;
     }
-    Shaper sh; Biquad hp; float curve[kN] {}; std::vector<float> bl, br; std::vector<double> pre; float dl[2][kDly] {}; int dw = 0;
+    ProbeRing pr; Shaper sh; Biquad hp; float curve[kN] {}; std::vector<float> bl, br; std::vector<double> pre; float dl[2][kDly] {}; int dw = 0;
     float cMode = -1, cSoft = -1, cSym = -9; bool haveCurve = false, first = true; int ver = 0; double gPre = 1, gPost = 1, gDry = 1, gWet = 0;
 };
 
@@ -1150,6 +1182,7 @@ public:
     void process (float* L, float* R, int n, const FxSpec& p) override
     {
         if (changed (p)) design (p);
+        const bool watch = pr.on.load (std::memory_order_relaxed); if (watch) pr.begin (L, R, n);
         const double tg = 1.0 - std::exp (-1.0 / (0.015 * sr)), st = std::clamp ((double) p.v[7], 0.0, 1.0), outT = dbToLin (p.v[8]);
         double gT[4]; for (int b = 0; b < 4; ++b) gT[b] = 1.0 + std::clamp ((double) p.v[(size_t) b], -1.0, 1.0);
         if (first) { for (int b = 0; b < 4; ++b) g[b] = gT[b]; sg = st * 0.8; og = outT; first = false; }
@@ -1179,8 +1212,11 @@ public:
             l += sg * d; r -= sg * d;
             L[i] = (float) (l * og); R[i] = (float) (r * og);
         }
+        if (watch) pr.end (L, R, n);
     }
+    ProbeRing* probe() override { return &pr; }
 private:
+    ProbeRing pr;
     void design (const FxSpec& p)
     {
         const double f1 = p.v[4], f2 = std::max (f1 * 1.05, (double) p.v[5]), f3 = std::max (f2 * 1.05, (double) p.v[6]), q = 0.70710678;

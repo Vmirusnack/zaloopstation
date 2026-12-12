@@ -1,6 +1,6 @@
 {
   "name": "loop-studio-android",
-  "version": "1.2.18",
+  "version": "1.2.19",
   "private": true,
   "dependencies": {
     "@capacitor/android": "^6.2.0",

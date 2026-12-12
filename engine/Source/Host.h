@@ -184,6 +184,18 @@ inline Project projectFromJson (const Json& v, std::vector<std::string>& unsuppo
     return p;
 }
 
+inline std::string base64Encode (const unsigned char* d, size_t n)
+{
+    static const char* t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string o; o.reserve ((n + 2) / 3 * 4);
+    for (size_t i = 0; i < n; i += 3)
+    {
+        const uint32_t v = ((uint32_t) d[i] << 16) | ((i + 1 < n ? (uint32_t) d[i + 1] : 0u) << 8) | (i + 2 < n ? (uint32_t) d[i + 2] : 0u);
+        o += t[(v >> 18) & 63]; o += t[(v >> 12) & 63]; o += i + 1 < n ? t[(v >> 6) & 63] : '='; o += i + 2 < n ? t[v & 63] : '=';
+    }
+    return o;
+}
+
 inline bool base64Decode (const std::string& in, std::vector<unsigned char>& out)
 {
     static const auto val = [] (char c) -> int
@@ -301,6 +313,7 @@ public:
             }
             return "{\"t\":\"wttable\",\"track\":" + std::to_string (tid) + ",\"slot\":" + std::to_string (slot) + ",\"error\":" + jsonQuote (err) + "}\n";
         }
+        if (cmd == "probe") { r.setProbe ((int) m.num ("kind", 0), (int) m.num ("id", 0), (int) m.num ("fx", 0)); return {}; }   // live view of one insert for the page (kind 0 = off)
         if (cmd == "devices") return "{\"t\":\"devices\",\"outputs\":[" + jsonQuote (dev.name) + "]}\n";
         if (cmd == "setDevice") return "{\"t\":\"setDevice\",\"error\":\"The phone chooses the output\"}\n";
         return {};
@@ -313,7 +326,15 @@ public:
         std::string s = "{\"t\":\"state\",\"playing\":" + std::string (renderer.playing() ? "true" : "false") + ",\"pos\":" + jsonNum (renderer.positionBeats(), "%.5f")
                       + ",\"master\":[" + jsonNum (ml) + "," + jsonNum (mr) + "],\"tracks\":[";
         for (int i = 0, nt = nTracks.load(); i < nt; ++i) s += (i ? "," : "") + jsonNum (renderer.readTrackPeak (i));
-        return s + "]}\n";
+        s += "]";
+        std::vector<float> pv; float ip = 0, op = 0;
+        if (renderer.readProbe (pv, 1024, ip, op))   // the last 1024 samples of the watched insert: its output L and R (base64 float32), the peaks going in and coming out
+        {
+            const size_t n = 1024; const unsigned char* b = reinterpret_cast<const unsigned char*> (pv.data());
+            s += ",\"probe\":{\"l\":\"" + base64Encode (b + 2 * n * sizeof (float), n * sizeof (float)) + "\",\"r\":\"" + base64Encode (b + 3 * n * sizeof (float), n * sizeof (float))
+               + "\",\"ip\":" + jsonNum (ip) + ",\"op\":" + jsonNum (op) + "}";
+        }
+        return s + "}\n";
     }
 
 private:

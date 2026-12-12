@@ -5635,7 +5635,7 @@ Object.assign(FX_DEFS,{
   imager:{name:'Imager',params:[
     {k:'w1',label:'Low width',min:-1,max:1,def:0,u:'pct'},{k:'w2',label:'Low-mid width',min:-1,max:1,def:0,u:'pct'},
     {k:'w3',label:'High-mid width',min:-1,max:1,def:0,u:'pct'},{k:'w4',label:'High width',min:-1,max:1,def:0,u:'pct'},
-    {k:'x1',label:'Crossover 1',min:40,max:400,def:120,log:1,u:'hz'},{k:'x2',label:'Crossover 2',min:300,max:4000,def:1000,log:1,u:'hz'},{k:'x3',label:'Crossover 3',min:2000,max:14000,def:5000,log:1,u:'hz'},
+    {k:'x1',label:'Split 1',min:40,max:400,def:120,log:1,u:'hz'},{k:'x2',label:'Split 2',min:300,max:4000,def:1000,log:1,u:'hz'},{k:'x3',label:'Split 3',min:2000,max:14000,def:5000,log:1,u:'hz'},
     {k:'st',label:'Stereoize',min:0,max:1,def:0,u:'pct'},{k:'out',label:'Output',min:-12,max:12,def:0,u:'db'}]},
   crush:{name:'Bitcrusher',params:[
     {k:'bits',label:'Bits',min:2,max:16,def:8,u:'n'},{k:'drive',label:'Drive',min:0,max:24,def:0,u:'db'},{k:'mix',label:'Mix',min:0,max:1,def:.6,u:'pct'}]}
@@ -7264,7 +7264,7 @@ function openClip(t,fx){
   }
   CP.el.hidden=false;renderClipWin();cpLoop();
 }
-function closeClip(){if(CP.el)CP.el.hidden=true;cancelAnimationFrame(CP.raf);CP.raf=0}
+function closeClip(){try{EB.probeOff()}catch(e){}if(CP.el)CP.el.hidden=true;cancelAnimationFrame(CP.raf);CP.raf=0}
 function refreshClipWin(){if(CP.el&&!CP.el.hidden)renderClipWin()}
 function renderClipWin(){
   const t=cpT(),fx=cpFx();if(!t||!fx){closeClip();return}
@@ -7376,11 +7376,18 @@ function cpDrawTf(cv,p,live){
 }
 function cpFrame(force){
   const fx=cpFx(),t=cpT();if(!fx||!t||!CP.el||CP.el.hidden)return;const p=fx.p,inst=t.ch&&t.ch.fx&&t.ch.fx.find(f=>f.id===fx.id),now=performance.now();
+  let pi=-1,po=0;
   if(!force&&inst&&inst.tap&&fx.on!==false){
+    try{EB.probeOff()}catch(e){}
     inst.tap();
     const a=CP.buf||(CP.buf=new Float32Array(1024)),b=CP.buf2||(CP.buf2=new Float32Array(1024));
     inst.anIn.getFloatTimeDomainData(a);inst.anOut.getFloatTimeDomainData(b);
-    let pi=0,po=0;for(let i=0;i<1024;i++){const x=Math.abs(a[i]),y=Math.abs(b[i]);if(x>pi)pi=x;if(y>po)po=y}
+    pi=0;for(let i=0;i<1024;i++){const x=Math.abs(a[i]),y=Math.abs(b[i]);if(x>pi)pi=x;if(y>po)po=y}
+  }else if(!inst||!inst.tap){
+    const w=fx.on!==false?EB.probeWant(t,fx):null;
+    if(w){EB.probeSet(w);if(!force&&EB.probeFresh()){pi=EB.pr.ip;po=EB.pr.op}}else{try{EB.probeOff()}catch(e){}}
+  }
+  if(pi>=0){
     const dl=Math.pow(10,CPV(p,'drive')/20);
     if(pi>1e-4)CP.lastSig=now;
     if(now-CP.lastSig<700){CP.hist.push([pi*dl,po]);if(CP.hist.length>600)CP.hist.shift();CP.pkIn=Math.max(pi,CP.pkIn*.97);CP.pkOut=Math.max(po,CP.pkOut*.97)}
@@ -7393,7 +7400,7 @@ function cpFrame(force){
     const dl=Math.pow(10,CPV(p,'drive')/20),post=Math.pow(10,(CPV(p,'ceil')+CPV(p,'out'))/20);
     if(CP.live&&CP.pkIn>1e-4){const inDb=cpDb(CP.pkIn),outDb=cpDb(CP.pkOut),cut=Math.max(0,cpDb(CP.pkIn*dl*post)-outDb);
       ro.innerHTML='<span>'+cpTr('Peak in')+' <b>'+inDb.toFixed(1)+'</b> dB</span><span>'+cpTr('Peak out')+' <b>'+outDb.toFixed(1)+'</b> dB</span><span class="'+(cut>.1?'cpcut':'')+'">'+cpTr('Clipped by')+' <b>'+cut.toFixed(1)+'</b> dB</span>'}
-    else ro.innerHTML='<span class="hint">'+cpTr(inst&&inst.tap?'Play the track to see its level here.':'This track plays in the native engine, so the live level is not shown. The curves are the same.')+'</span>';
+    else ro.innerHTML='<span class="hint">'+cpTr(inst&&inst.tap||EB.probeKey?'Play the track to see its level here.':'This track plays in the native engine, so the live level is not shown. The curves are the same.')+'</span>';
   }
 }
 function cpLoop(){cancelAnimationFrame(CP.raf);const f=()=>{if(!CP.el||CP.el.hidden)return;cpFrame(false);CP.raf=requestAnimationFrame(f)};CP.raf=requestAnimationFrame(f)}
@@ -7467,7 +7474,7 @@ function openImager(t,fx){
   }
   IM.el.hidden=false;renderImWin();imLoop();
 }
-function closeImager(){if(IM.el)IM.el.hidden=true;cancelAnimationFrame(IM.raf);IM.raf=0}
+function closeImager(){try{EB.probeOff()}catch(e){}if(IM.el)IM.el.hidden=true;cancelAnimationFrame(IM.raf);IM.raf=0}
 function refreshImWin(){if(IM.el&&!IM.el.hidden)renderImWin()}
 function renderImWin(){
   const t=imT(),fx=imFx();if(!t||!fx){closeImager();return}
@@ -7518,7 +7525,7 @@ function renderImWin(){
   const s1=wtSec(r2,'Width'),k1=document.createElement('div');k1.className='wtk';s1.appendChild(k1);
   [['w1','Low'],['w2','Low-mid'],['w3','High-mid'],['w4','High']].forEach(([k,l])=>knob(k1,k,l,pct).dataset.key=k);
   const s2=wtSec(r2,'Crossovers'),k2=document.createElement('div');k2.className='wtk';s2.appendChild(k2);
-  [['x1','Crossover 1'],['x2','Crossover 2'],['x3','Crossover 3']].forEach(([k,l])=>knob(k2,k,l,hz).dataset.key=k);
+  [['x1','Split 1'],['x2','Split 2'],['x3','Split 3']].forEach(([k,l])=>knob(k2,k,l,hz).dataset.key=k);
   const s3=wtSec(r2,'Stereoize · Output'),k3=document.createElement('div');k3.className='wtk';s3.appendChild(k3);
   knob(k3,'st','Stereoize',v=>Math.round(v*100)+'%').dataset.key='st';knob(k3,'out','Output',v=>(v>0?'+':'')+v.toFixed(1)+' dB').dataset.key='out';
   imFrame(true);
@@ -7559,13 +7566,21 @@ function imDrawScope(cv,live){
 function imFrame(force){
   const fx=imFx(),t=imT();if(!fx||!t||!IM.el||IM.el.hidden)return;const p=fx.p,inst=t.ch&&t.ch.fx&&t.ch.fx.find(f=>f.id===fx.id),now=performance.now();
   imDrawBands(IM.el.querySelector('#imBands'),p);
+  let a=null,b=null;
   if(!force&&inst&&inst.tap&&fx.on!==false){
-    inst.tap();const a=IM.bL||(IM.bL=new Float32Array(1024)),b=IM.bR||(IM.bR=new Float32Array(1024));
+    try{EB.probeOff()}catch(e){}
+    inst.tap();a=IM.pL||(IM.pL=new Float32Array(1024));b=IM.pR||(IM.pR=new Float32Array(1024));
     inst.anL.getFloatTimeDomainData(a);inst.anR.getFloatTimeDomainData(b);
-    let ll=0,rr=0,lr=0,mm=0,ss=0;for(let i=0;i<1024;i++){ll+=a[i]*a[i];rr+=b[i]*b[i];lr+=a[i]*b[i];const m=(a[i]+b[i])*.5,s=(a[i]-b[i])*.5;mm+=m*m;ss+=s*s}
-    if(ll+rr>1e-6){IM.lastSig=now;const c=lr/Math.sqrt(ll*rr+1e-12);IM.corr=IM.corr*.8+c*.2;IM.sideDb=10*Math.log10((ss+1e-12)/(mm+1e-12))}
     IM.hint='Play the track to see its stereo image here.';
-  }else if(!inst||!inst.tap)IM.hint='This track plays in the native engine, so the live scope is not shown. The sound is the same.';
+  }else if(!inst||!inst.tap){
+    const w=fx.on!==false?EB.probeWant(t,fx):null;
+    if(w){EB.probeSet(w);IM.hint='Play the track to see its stereo image here.';if(!force&&EB.probeFresh()){a=EB.pr.l;b=EB.pr.r}}
+    else{try{EB.probeOff()}catch(e){}IM.hint='This track plays in the native engine, so the live scope is not shown. The sound is the same.'}
+  }
+  if(a&&b){
+    IM.bL=a;IM.bR=b;const n=Math.min(a.length,b.length);let ll=0,rr=0,lr=0,mm=0,ss=0;for(let i=0;i<n;i++){ll+=a[i]*a[i];rr+=b[i]*b[i];lr+=a[i]*b[i];const m=(a[i]+b[i])*.5,s=(a[i]-b[i])*.5;mm+=m*m;ss+=s*s}
+    if(ll+rr>1e-6){IM.lastSig=now;const c=lr/Math.sqrt(ll*rr+1e-12);IM.corr=IM.corr*.8+c*.2;IM.sideDb=10*Math.log10((ss+1e-12)/(mm+1e-12))}
+  }
   IM.live=now-IM.lastSig<700;imDrawScope(IM.el.querySelector('#imScope'),IM.live);
   const ro=IM.el.querySelector('#imRo');
   if(ro)ro.innerHTML=IM.live?'<span>'+cpTr('Correlation')+' <b>'+(IM.corr>0?'+':'')+IM.corr.toFixed(2)+'</b></span><span>'+cpTr('Side vs mid')+' <b>'+IM.sideDb.toFixed(1)+'</b> dB</span>':'';
@@ -10360,6 +10375,22 @@ EB.ready=()=>EB.avail()&&EB.on&&!!EB.info;
 EB.cnt={};EB.send=o=>{try{EB.cnt[o.cmd]=(EB.cnt[o.cmd]||0)+1;window.loopEngine.send(o)}catch(e){EB.cnt.fail=(EB.cnt.fail||0)+1}};
 EB.fxList=a=>(a||[]).map(f=>({type:f.type,on:f.on!==false,p:f.type==='hdist'?Object.assign({},f.p||{},{bpm:S.bpm}):(f.p||{})}));   // Harmonic Distortion needs the tempo for its synced LFO
 EB.sendMap=t=>{const o={};Object.entries(t.sends||{}).forEach(([k,v])=>{if(v>0)o[k]=v});return o};
+/* Live view of one insert for the Imager and Clipper windows when a track plays in the native engine: the engine keeps the last samples of that insert and sends them with its state. */
+EB.probeKey='';EB.probeAt=0;EB.pr=null;
+EB.probeWant=(t,fx)=>{
+  if(!EB.ready()||!t||!fx)return null;const i=(t.fx||[]).indexOf(fx);if(i<0)return null;
+  if(t===MASTER)return {kind:3,id:0,fx:i+(S.noGlue?0:1)};
+  if(S.buses.includes(t))return {kind:2,id:t.id,fx:i};
+  return EB.inProject(t)?{kind:1,id:t.id,fx:i}:null;
+};
+EB.probeSet=w=>{
+  if(!w){EB.probeOff();return}
+  const k=w.kind+':'+w.id+':'+w.fx,now=performance.now();
+  if(k!==EB.probeKey||now-EB.probeAt>2000){if(k!==EB.probeKey)EB.pr=null;EB.probeKey=k;EB.probeAt=now;EB.send({cmd:'probe',kind:w.kind,id:w.id,fx:w.fx})}
+};
+EB.probeOff=()=>{if(EB.probeKey){EB.probeKey='';EB.pr=null;if(EB.ready())EB.send({cmd:'probe',kind:0,id:0,fx:0})}};
+EB.probeF32=b=>{try{const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new Float32Array(u.buffer,0,u.length>>2)}catch(e){return null}};
+EB.probeFresh=()=>!!(EB.pr&&EB.playing&&performance.now()-EB.pr.t<400);
 EB.build=()=>{
   const anySolo=S.tracks.some(t=>t.solo);
   const tracks=S.tracks.filter(EB.inProject).map(t=>{
@@ -10417,7 +10448,7 @@ EB.msg=m=>{
   if(m.t==='hello'){const first=!EB.info;EB.info=m;EB.unlazy();EB.on=true;EB.err='';EB.last='';EB.tbSent=['','','',''];EB.wtSent={};EB.smpSent={};EB.kbSent={};EB.syncTables();EB.flush(true);EB.paint();
     if(first&&EB.useAll){try{toast('Native audio engine is on ('+(m.device||'default output')+')')}catch(e){}}
     if(S.playing&&S.tracks.some(t=>t.type==='ls'))EB.startPlay()}
-  else if(m.t==='state'){const p=m.master||[0,0];EB.peak=Math.max(p[0]||0,p[1]||0);EB.peakMax=Math.max(EB.peakMax||0,EB.peak);EB.paintMeter()}
+  else if(m.t==='state'){EB.playing=!!m.playing;if(m.probe&&EB.probeKey){const l=EB.probeF32(m.probe.l),r=EB.probeF32(m.probe.r);if(l&&r)EB.pr={l,r,ip:+m.probe.ip||0,op:+m.probe.op||0,t:performance.now()}}const p=m.master||[0,0];EB.peak=Math.max(p[0]||0,p[1]||0);EB.peakMax=Math.max(EB.peakMax||0,EB.peak);EB.paintMeter()}
   else if(m.t==='unsupported'){const k=(m.effects||[]).join(', ');if(k!==EB.warned){EB.warned=k;try{toast('Native engine skips effects it does not have yet: '+k)}catch(e){}}}
   else if(m.t==='wavetable'&&m.error){try{toast('Wavetable not loaded: '+m.error)}catch(e){}}
   else if(m.t==='closed'||m.t==='exit'){EB.on=false;EB.info=null;EB.last='';EB.err=m.t==='exit'?'The engine stopped'+(m.err?': '+String(m.err).slice(-160):''):'The engine connection closed';EB.paint()}
@@ -11421,7 +11452,7 @@ const I18N=(()=>{
   Object.assign(DICT,{"Snap step for moving, resizing and stretching regions. Hold Shift while dragging for no snap": "Крок прив'язки для переміщення, зміни довжини та розтягування регіонів. Утримуйте Shift під час перетягування, щоб вимкнути прив'язку", "½ bar": "½ такту", "½ beat": "½ біта", "¼ beat": "¼ біта", "⅛ beat": "⅛ біта", "½ Beat": "½ біта", "¼ Beat": "¼ біта", "⅛ Beat": "⅛ біта", "¾ Beat": "¾ біта", "{n} Bar": ["{n} такт", "{n} такти", "{n} тактів"], "{n} Bars": ["{n} такт", "{n} такти", "{n} тактів"], "{n} Beat": ["{n} біт", "{n} біти", "{n} бітів"], "{n} Beats": ["{n} біт", "{n} біти", "{n} бітів"], "{n} ms": "{n} мс", "{n} s": "{n} с", "Split Here": "Розрізати тут", "Split at Playhead": "Розрізати на курсорі", "Split Every Bar": "Розрізати по тактах", "Split Every 2 Beats": "Розрізати кожні 2 біти", "Split Every Beat": "Розрізати по бітах", "Split Every ½ Beat": "Розрізати кожні ½ біта", "Glue with Next Region": "З'єднати з наступним регіоном", "Copy": "Копіювати", "Paste at Playhead": "Вставити на курсор", "Alt-drag": "Alt + перетягнути", "Mute Region": "Вимкнути регіон", "✓ Mute Region": "✓ Вимкнути регіон", "Move to Playhead": "Перемістити на курсор", "Loop Region": "Зациклити регіон", "✓ Loop Region": "✓ Зациклити регіон", "Loop Length: {s}": "Довжина циклу: {s}", "Time Stretch": "Розтягування в часі", "Off (original speed)": "Вимк. (оригінальна швидкість)", "✓ Off (original speed)": "✓ Вимк. (оригінальна швидкість)", "Follow Tempo (keep pitch)": "За темпом (висота зберігається)", "✓ Follow Tempo (keep pitch)": "✓ За темпом (висота зберігається)", "✓ Speed (pitch follows)": "✓ Швидкість (висота змінюється)", "Match Project Tempo (detect BPM)": "Підігнати до темпу проєкту (визначити BPM)", "Sample BPM × 2": "BPM семпла × 2", "Sample BPM ÷ 2": "BPM семпла ÷ 2", "Fit Sample to": "Підігнати семпл до", "Fit Region to Sample": "Підігнати регіон під семпл", "Tip: Alt-drag the right edge of the region": "Порада: Alt + перетягніть правий край регіону", "Reset Pitch": "Скинути висоту", "+1 Semitone": "+1 півтон", "−1 Semitone": "−1 півтон", "+12 (Octave Up)": "+12 (октава вгору)", "−12 (Octave Down)": "−12 (октава вниз)", "Normalize": "Нормалізувати", "Reset to 0 dB": "Скинути до 0 dB", "Fade In": "Наростання", "Fade Out": "Згасання", "✓ Off": "✓ Вимк.", "Reverse": "Реверс", "Open in Piano Roll": "Відкрити в піано-ролі", "Bounce and Freeze": "Бонс і заморожування", "Paste Here": "Вставити сюди", "Import Audio File…": "Імпортувати аудіофайл…", "New Region Here": "Новий регіон тут", "Stretch Tool": "Інструмент розтягування", "Drag a region to the left or right to stretch it to a new length: a sample keeps its pitch, MIDI notes are stretched with it. Also: Alt-drag the right edge with the Pointer": "Тягніть регіон вліво чи вправо, щоб розтягнути його до нової довжини: семпл зберігає висоту, ноти MIDI розтягуються разом із ним. Також: Alt + перетягування правого краю вказівником", "Move and resize regions. Alt-drag copies. Alt-drag the right edge of a region stretches it": "Переміщення та зміна довжини регіонів. Alt + перетягування копіює. Alt + перетягування правого краю регіону розтягує його", "Notes stretched ×{n}": "Ноти розтягнуто ×{n}", "Stretched to {n} BPM. The pitch is kept": "Розтягнуто до {n} BPM. Висота зберігається", "Stretched to {n} BPM. Speed mode: the pitch follows": "Розтягнуто до {n} BPM. Режим швидкості: висота змінюється разом з нею", "Region reversed": "Регіон розгорнуто назад", "Nothing to reverse": "Нічого розгортати", "This region is silent": "Цей регіон мовчить", "Normalized: gain {n} dB": "Нормалізовано: підсилення {n} dB", "Normalized: gain -{n} dB": "Нормалізовано: підсилення −{n} dB", "Normalized: gain {n} dB (limit reached)": "Нормалізовано: підсилення {n} dB (досягнуто межу)", "Normalized: gain -{n} dB (limit reached)": "Нормалізовано: підсилення −{n} dB (досягнуто межу)", "Sample fitted to {n} bar ({n} BPM)": "Семпл підігнано до {n} такту ({n} BPM)", "Sample fitted to {n} bars ({n} BPM)": ["Семпл підігнано до {n} такту ({n} BPM)", "Семпл підігнано до {n} тактів ({n} BPM)", "Семпл підігнано до {n} тактів ({n} BPM)"], "That length is too far from the sample's own length": "Ця довжина надто далека від власної довжини семпла", "Sample tempo {n} BPM. The sample now follows the project tempo": "Темп семпла {n} BPM. Тепер семпл іде за темпом проєкту", "The region is shorter than one step": "Регіон коротший за один крок", "That would make too many pieces": "Вийде забагато частин", "Split into {n} pieces": ["Розрізано на {n} частину", "Розрізано на {n} частини", "Розрізано на {n} частин"], "Audio regions can only be pasted on an audio track": "Аудіорегіони можна вставляти лише на аудіотрек", "MIDI regions cannot be pasted on an audio track": "MIDI-регіони не можна вставляти на аудіотрек", "Pasted": "Вставлено", "Samples in the arranger": "Семпли в аранжуванні", "Right-click a sample (audio region) for the full menu: Split (here, at the playhead, every bar or beat), Cut, Copy, Paste, Duplicate, Time Stretch, Pitch, Gain with Normalize, Fades, Reverse and Bounce. Right-click an empty lane to paste or add a region. The Snap box next to the Pointer sets the step for moving and resizing (from a bar down to ⅛ beat); hold Shift while dragging for no snap. Hold Alt (Option on a Mac) and drag the right edge of a sample to stretch it to a new length: the pitch stays and the tempo of the sample follows. On a phone or tablet choose the Stretch Tool (key 7) and drag the sample. MIDI regions stretch the same way and their notes stretch with them. Double-click a sample to open the Sample Editor: drag the start and end handles (they snap to zero crossings, hold Shift for no snap), zoom with the wheel, normalize or reverse it, or send it to a new Slicer track.": "Клацніть правою кнопкою на семплі (аудіорегіоні), щоб побачити повне меню: Розрізати (тут, на курсорі, по тактах чи бітах), Вирізати, Копіювати, Вставити, Дублювати, Розтягування в часі, Висота, Підсилення з нормалізацією, Наростання/згасання, Реверс і Бонс. Права кнопка на порожній доріжці вставляє або додає регіон. Поле Snap поруч із вказівником задає крок переміщення та зміни довжини (від такту до ⅛ біта); утримуйте Shift під час перетягування, щоб вимкнути прив'язку. Утримуйте Alt (Option на Mac) і тягніть правий край семпла, щоб розтягнути його до нової довжини: висота зберігається, а темп семпла підлаштовується. На телефоні чи планшеті оберіть Інструмент розтягування (клавіша 7) і тягніть семпл. MIDI-регіони розтягуються так само, а їхні ноти розтягуються разом із ними. Двічі клацніть семпл, щоб відкрити Sample Editor: тягніть початок і кінець (вони прилипають до нульових переходів, Shift вимикає прив'язку), масштабуйте колесом, нормалізуйте чи розверніть семпл або відправте його в новий трек Slicer."});
   Object.assign(DICT,{"Peak in": "Пік вх.", "Peak out": "Пік вих.", "Clipped by": "Зрізано на", "ceiling": "стеля", "in (dB)": "вхід (дБ)", "out": "вихід", "Preview: a sine at −6 dB through the clipper. Grey is the same wave without clipping": "Приклад: синусоїда −6 dB через кліпер. Сірим показано ту саму хвилю без кліпінгу", "Play the track to see its level here.": "Увімкніть відтворення, щоб побачити тут рівень доріжки.", "This track plays in the native engine, so the live level is not shown. The curves are the same.": "Ця доріжка грає в нативному двигуні, тому живий рівень не показано. Криві ті самі.", "Level display. Drag the line to set the ceiling": "Індикація рівня. Потягніть лінію, щоб задати стелю", "Transfer curve in dB. Drag the handle to set drive and ceiling": "Крива передачі в дБ. Потягніть ручку, щоб задати драйв і стелю", "Transfer curve": "Крива передачі", "Clipping": "Кліпінг", "Symmetry": "Симетрія", "DC filter": "DC-фільтр", "Oversampling": "Оверсемплінг", "Classic (old)": "Класичний (старий)", "Hard (knee)": "Жорсткий (з коліном)", "Soft (tanh)": "М'який (tanh)", "Cubic": "Кубічний", "Classic": "Класичний", "Open the clipper": "Відкрити кліпер", "On": "Увімк.", "Peak shave (clean)": "Зрізання піків (чисто)", "Loud master clip": "Гучний мастер-кліп", "Kick clip": "Кліп кіка", "Warm soft clip": "Теплий м'який кліп", "Smooth cubic": "Плавний кубічний", "Asymmetric tube-ish": "Асиметричний, як лампа", "Crush it": "Розчавити", "Classic (the old Clipper)": "Класичний (старий Clipper)"});
   Object.assign(DICT,{"On (stretch to the tempo)": "Увімк. (розтяг під темп)", "Original tempo": "Оригінальний темп"});
-  Object.assign(DICT,{"Imager": "Імеджер", "Width by band": "Ширина по смугах", "Vectorscope": "Вектороскоп", "Crossovers": "Кросовери", "Stereoize · Output": "Stereoize · Вихід", "Stereoize": "Stereoize", "Low width": "Ширина низу", "Low-mid width": "Ширина низ-сер.", "High-mid width": "Ширина сер-верх", "High width": "Ширина верху", "Low": "Низ", "Low-mid": "Низ-середина", "High-mid": "Середина-верх", "Crossover 1": "Кросовер 1", "Crossover 2": "Кросовер 2", "Crossover 3": "Кросовер 3", "Low | low-mid": "Низ | низ-сер.", "Low-mid | high-mid": "Низ-сер. | сер-верх", "High-mid | high": "Сер-верх | верх", "Width of the four bands. Drag a band up or down, drag the lines to move the crossovers": "Ширина чотирьох смуг. Тягніть смугу вгору чи вниз, лінії задають кросовери", "Vectorscope and correlation": "Вектороскоп і кореляція", "Drag a band up (wider) or down (narrower, bottom = mono). Drag the lines for the crossovers. Double-click a band to reset it.": "Тягніть смугу вгору (ширше) або вниз (вужче, внизу — моно). Лінії задають кросовери. Подвійний клац скидає смугу.", "Play the track to see its stereo image here.": "Увімкніть відтворення, щоб побачити тут стереокартину.", "This track plays in the native engine, so the live scope is not shown. The sound is the same.": "Ця доріжка грає в нативному двигуні, тому живий скоп не показано. Звук той самий.", "Correlation": "Кореляція", "Side vs mid": "Бокове до центру", "mono": "моно", "Open the imager": "Відкрити імеджер", "Mono bass, wide highs": "Моно-бас, широкі верхи", "Hard dance: tight low end, open top": "Hard dance: щільний низ, відкритий верх", "Wider everything (+40 %)": "Ширше все (+40 %)", "Narrow mids, wide highs": "Вузька середина, широкі верхи", "Stereoize a mono source": "Stereoize для моно-джерела", "Mono (all bands −100 %)": "Моно (усі смуги −100 %)"});
+  Object.assign(DICT,{"Imager": "Імеджер", "Width by band": "Ширина по смугах", "Vectorscope": "Вектороскоп", "Crossovers": "Кросовери", "Stereoize · Output": "Stereoize · Вихід", "Stereoize": "Stereoize", "Low width": "Ширина низу", "Low-mid width": "Ширина низ-сер.", "High-mid width": "Ширина сер-верх", "High width": "Ширина верху", "Low": "Низ", "Low-mid": "Низ-середина", "High-mid": "Середина-верх", "Split 1": "Поділ 1", "Split 2": "Поділ 2", "Split 3": "Поділ 3", "Low | low-mid": "Низ | низ-сер.", "Low-mid | high-mid": "Низ-сер. | сер-верх", "High-mid | high": "Сер-верх | верх", "Width of the four bands. Drag a band up or down, drag the lines to move the crossovers": "Ширина чотирьох смуг. Тягніть смугу вгору чи вниз, лінії задають кросовери", "Vectorscope and correlation": "Вектороскоп і кореляція", "Drag a band up (wider) or down (narrower, bottom = mono). Drag the lines for the crossovers. Double-click a band to reset it.": "Тягніть смугу вгору (ширше) або вниз (вужче, внизу — моно). Лінії задають кросовери. Подвійний клац скидає смугу.", "Play the track to see its stereo image here.": "Увімкніть відтворення, щоб побачити тут стереокартину.", "This track plays in the native engine, so the live scope is not shown. The sound is the same.": "Ця доріжка грає в нативному двигуні, тому живий скоп не показано. Звук той самий.", "Correlation": "Кореляція", "Side vs mid": "Бокове до центру", "mono": "моно", "Open the imager": "Відкрити імеджер", "Mono bass, wide highs": "Моно-бас, широкі верхи", "Hard dance: tight low end, open top": "Hard dance: щільний низ, відкритий верх", "Wider everything (+40 %)": "Ширше все (+40 %)", "Narrow mids, wide highs": "Вузька середина, широкі верхи", "Stereoize a mono source": "Stereoize для моно-джерела", "Mono (all bands −100 %)": "Моно (усі смуги −100 %)"});
   let lang='en',obs=null,bulk=false;
   const cache=new Map(),nodeRec=new WeakMap(),attrRec=new WeakMap(),htmlRec=new WeakMap(),pats=[];
   for(const k in DICT){if(k.indexOf('{s}')<0)continue;

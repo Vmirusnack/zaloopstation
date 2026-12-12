@@ -55,6 +55,32 @@ int main()
         CHECK (h.stateLine().find ("\"playing\":true") != std::string::npos, "state line says playing");
         h.handle ("{\"cmd\":\"stop\"}"); render (h, 4, 256, L, R);
         CHECK (h.stateLine().find ("\"playing\":false") != std::string::npos, "state line says stopped after stop");
+        CHECK (h.stateLine().find ("\"probe\"") == std::string::npos, "state line has no probe data while nothing is watched");
+    }
+    // 3b. the probe command: the page watches an insert and the state line carries its samples
+    {
+        le::Host h; h.renderer.prepare (48000, 512);
+        std::string pj = projectJson (2);
+        const std::string at = "\"fx\":[],\"sends\":{\"1\":0.3}}"; const size_t k = pj.find (at); CHECK (k != std::string::npos, "probe test project found");
+        pj.replace (k, at.size(), "\"fx\":[{\"type\":\"imager\",\"on\":true,\"p\":{\"w1\":0.5}}],\"sends\":{\"1\":0.3}}");
+        h.handle (pj);
+        h.handle ("{\"cmd\":\"play\",\"delayMs\":0}");
+        std::vector<float> L, R; render (h, 50, 256, L, R);
+        CHECK (h.stateLine().find ("\"probe\"") == std::string::npos, "state line has no probe data while nothing is watched");
+        h.handle ("{\"cmd\":\"probe\",\"kind\":1,\"id\":10,\"fx\":0}");
+        render (h, 50, 256, L, R);
+        const std::string st = h.stateLine();
+        const size_t pp = st.find ("\"probe\":{\"l\":\"");
+        CHECK (pp != std::string::npos && st.find ("\"r\":\"", pp) != std::string::npos && st.find ("\"ip\":", pp) != std::string::npos, "watching an insert puts its samples in the state line");
+        if (pp != std::string::npos)
+        {
+            const size_t a = pp + 14, b = st.find ('"', a); std::vector<unsigned char> raw; CHECK (le::base64Decode (st.substr (a, b - a), raw) && raw.size() == 1024 * sizeof (float), "the probe samples decode to 1024 floats");
+            const size_t ip = st.find ("\"ip\":", pp); CHECK (std::atof (st.c_str() + ip + 5) > 0.0, "the probe reports a level going in");
+        }
+        h.handle ("{\"cmd\":\"probe\",\"kind\":0}");
+        CHECK (h.stateLine().find ("\"probe\"") == std::string::npos, "probe off removes it from the state line");
+        h.handle ("{\"cmd\":\"probe\",\"kind\":1,\"id\":10,\"fx\":7}");
+        CHECK (h.stateLine().find ("\"probe\"") == std::string::npos, "watching an insert that is not there is harmless");
     }
     // 4. several worker threads give exactly the same samples
     {

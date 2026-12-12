@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.19 (2026-12-12)
+
+### Live Imager scope and Clipper level in the native engine
+- **The Imager vectorscope and the Clipper level display now work when the track plays in the native engine.** While the window is open the page asks the engine to watch that one insert; the engine keeps the last samples going in and coming out and sends them with its state (about 30 times a second). Nothing is captured while no window is open, so it costs the sound nothing.
+- Works for track, bus and master inserts. When the track is played by the page instead, the page's own analysers are used as before.
+- The picture only moves while the song is playing, so a stopped engine does not leave a frozen scope that looks alive.
+- The engine's own tests cover the capture ring and the new `probe` command and state line.
+- The three crossover knobs of the Imager are labelled "Split 1/2/3" so the names do not run into each other.
+
 ## 1.2.18 (2026-12-12)
 
 ### Imager: stereo width in four bands, like Ozone Imager
@@ -7,7 +16,7 @@
 - **The window.** On the left a graph of the four bands: drag a band up to widen it or down towards mono, drag the dashed lines to move the crossovers, double-click a band to reset it. On the right a **vectorscope** (mid up, side across) with a **correlation bar** and the side-to-mid level while the track plays. Seven presets.
 - **Stereoize** adds a decorrelated copy of the mono signal (five all-passes and a 6.5 ms delay) to one side and takes it from the other, so a mono source gets width and the mono sum does not change.
 - Runs in the native engine as well as in the page. Checked against Chromium's Web Audio graph sample by sample: they agree to about -100 dB. Nine engine tests added.
-- The live vectorscope is shown only while the track plays in the page audio; in the native engine the settings and the sound are the same but the scope stays empty.
+- The live vectorscope was shown only while the track plays in the page audio (1.2.19 adds it for the native engine).
 
 ## 1.2.17 (2026-12-12)
 
