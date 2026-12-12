@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.21 (2026-12-12)
+
+### The sound report says why a track stays in the page; Kick Builder sends no longer freeze the page
+- **"Tracks kept in the page" now gives the real reason** for each track: an effect the engine lacks, a Key Harmonizer in Follow or Listen mode (played by the page), a sidechain key that is not a plain track, an instrument or sample that is not ready, or "tied by sidechain to <track> (reason)". Tracks that duck from a kick are in the engine together with the kick or not at all, so one page-only track in that chain keeps the whole chain in the page. That is what made only 3 of 9 tracks play in the engine in a Mac report.
+- **Turning a Kick Builder knob** rendered the kick and sent it to the engine for every step (7471 samples in one report, with page freezes). Now it is sent at most every 400 ms and the last state always follows. A live key on a Kick Builder track that the engine does not play no longer sends a sample at all.
+
 ## 1.2.20 (2026-12-12)
 
 ### Fix: kicks from the sample pack, Kick Builder and Wavetable tracks were silent in the Windows and Mac apps

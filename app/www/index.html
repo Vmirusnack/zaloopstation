@@ -10055,7 +10055,7 @@ bindRoll();bindSlicer();bind();bindExtras();renderAll();layoutBottom();loadSampl
      r.push(['Native engine',en])}
     try{if(typeof EB!=='undefined'&&EB.ready()){const ok=new Set((EB.info&&EB.info.fx)||EB.fxDefault);
       const stay=S.tracks.filter(t=>!EB.inProject(t)&&!t.frz).map(t=>{const bad=(t.fx||[]).filter(f=>f.on!==false&&!ok.has(f.type)).map(f=>f.type);
-        return t.name+' ('+(bad.length?'effect '+[...new Set(bad)].join(', '):'instrument type '+t.type)+')'});
+        return t.name+' ('+EB.why(t)+')'});
       r.push(['Tracks kept in the page',stay.length?stay.join(' · '):'none']);
       r.push(['Tracks in the engine',S.tracks.filter(t=>EB.inProject(t)).map(t=>t.name+' ('+EB.instType(t)+')').join(' · ')||'none']);
       r.push(['Engine traffic','sent '+Object.keys(EB.cnt||{}).map(k=>k+' ×'+EB.cnt[k]).join(', ')+' · loudest level heard '+((EB.peakMax||0)>1e-4?(20*Math.log10(EB.peakMax)).toFixed(1)+' dB':'silence')])}}catch(e){}
@@ -10339,20 +10339,41 @@ EB.kbBase=t=>{EB.kbSlots=EB.kbSlots||{};if(EB.kbSlots[t.id]==null)EB.kbSlots[t.i
 EB.kbReady=t=>{try{return !kbSmps(t).miss}catch(e){return false}};
 EB.kbSend=(t,pc)=>{
   EB.kbSent=EB.kbSent||{};const id=EB.kbBase(t)+pc,key=kbHash(t)+'|'+ac.sampleRate;if(EB.kbSent[id]===key)return;
+  // turning a knob changes the kick many times a second; rendering and sending each step froze the page, so it is sent at most every 400 ms (the last state always follows)
+  EB.kbAt=EB.kbAt||{};EB.kbTm=EB.kbTm||{};const now=performance.now(),wait=400-(now-(EB.kbAt[id]||0));
+  if(wait>0&&EB.kbAt[id]){if(!EB.kbTm[id])EB.kbTm[id]=setTimeout(()=>{EB.kbTm[id]=0;try{EB.kbSend(t,pc)}catch(e){}},wait+10);return}
+  EB.kbAt[id]=now;
   const r=kbGet(t,pc,ac.sampleRate);if(!r||!r.data.length)return;EB.kbSent[id]=key;
   EB.send({cmd:'sample',id,rate:r.sr,l:EB.wtB64(r.data instanceof Float32Array?r.data:new Float32Array(r.data)),r:''});
 };
 EB.baseOk=t=>EB.autoOk(t)&&(t.type==='drums'||t.type==='hard'||t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys'||t.type==='sfx'||(t.type==='wt'&&EB.wtPlain(t))||(t.type==='kick'&&(kickP(t).src!=='pack'||EB.packReady(t)))||(t.type==='kb'&&EB.kbReady(t)))&&EB.instKnown(EB.instType(t))&&EB.fxOk(t);
 /* Tracks that a sidechain ties together (a compressor and the track it listens to, or that track and everything sent to a bus whose compressor listens to it) are
    in the engine together or not at all: the key signal only exists on the side where the key track plays. */
-EB.scGroupOk=t=>{
+EB.scGroup=t=>{
   const tr=S.tracks,links=[],isSc=f=>f.type==='comp'&&f.on!==false&&f.p&&f.p.sidechain,key=f=>tr.find(y=>String(y.id)===String(f.p.sidechain));
   tr.forEach(x=>(x.fx||[]).forEach(f=>{if(isSc(f)){const k=key(f);if(k&&k!==x)links.push([x,k])}}));
   [...S.buses,MASTER].forEach(b=>(b.fx||[]).forEach(f=>{if(isSc(f)){const k=key(f);if(k)(S.buses.includes(b)?tr.filter(x=>x.sends&&x.sends[b.id]>0):tr).forEach(x=>{if(x!==k)links.push([x,k])})}}));
-  if(!links.length)return true;
   const seen=new Set([t]),q=[t];
   while(q.length){const a=q.pop();links.forEach(([u,v])=>{if(u===a&&!seen.has(v)){seen.add(v);q.push(v)}if(v===a&&!seen.has(u)){seen.add(u);q.push(u)}})}
-  return [...seen].every(EB.baseOk);
+  return [...seen];
+};
+EB.scGroupOk=t=>EB.scGroup(t).every(EB.baseOk);
+/* Why a track is played by the page and not by the engine, in words (for the sound report). */
+EB.why=t=>{
+  try{
+    if(t.frz)return 'frozen';
+    const ok=new Set((EB.info&&EB.info.fx)||EB.fxDefault),bad=(t.fx||[]).filter(f=>f.on!==false&&!ok.has(f.type)).map(f=>f.type);
+    if(bad.length)return 'the engine has no effect '+[...new Set(bad)].join(', ');
+    if((t.fx||[]).some(f=>f.on!==false&&f.type==='keyharm'&&f.p&&f.p.mode&&f.p.mode!==KH_MODES[0]))return 'Key Harmonizer in "'+(t.fx.find(f=>f.type==='keyharm'&&f.p&&f.p.mode).p.mode)+'" mode (page only)';
+    if((t.fx||[]).some(f=>f.on!==false&&f.type==='comp'&&f.p&&f.p.sidechain&&(f.p.scl||!S.tracks.some(y=>String(y.id)===String(f.p.sidechain)))))return 'sidechain key is not a plain track';
+    if(!EB.instKnown(EB.instType(t)))return 'the engine has no instrument '+EB.instType(t);
+    if(t.type==='kick'&&kickP(t).src==='pack'&&!EB.packReady(t))return 'kick sample not decoded yet';
+    if(t.type==='kb'&&!EB.kbReady(t))return 'Kick Builder sample layers not ready';
+    if(t.type==='wt'&&!EB.wtPlain(t))return 'Wavetable synth with a compressor in its FX rack';
+    if(!EB.baseOk(t))return 'not ready for the engine';
+    if(!EB.scGroupOk(t)){const o=EB.scGroup(t).filter(x=>x!==t&&!EB.baseOk(x));return 'tied by sidechain to '+(o.length?o.map(x=>x.name+' ('+EB.why(x)+')').join(', '):'a track that stays in the page')}
+    return S.playing?'was not in the engine when play started':'ready';
+  }catch(e){return 'unknown'}
 };
 EB.instOk=t=>EB.baseOk(t)&&EB.scGroupOk(t);
 EB.wants=t=>!t.frz&&(t.type==='ls'||(EB.useAll&&EB.avail()&&EB.instOk(t)));
@@ -10631,7 +10652,7 @@ function cxwVoice(t,p,when,vel){
 function lsVoice(t,p,when,vel){
   if(!EB.avail())return cxwVoice(t,p,when,vel);   // no native engine (browser, phone): Cosmix runs as WebAssembly
   if(!EB.ready()){EB.start();return null}
-  if(t.type==='kb'){try{const k=kbP(t),pc=k.pm==='fixed'?(k.root|0):((p%12)+12)%12;(EB.kbPcs=EB.kbPcs||{})[t.id]=EB.kbPcs[t.id]||new Set();EB.kbPcs[t.id].add(pc);EB.kbSend(t,pc)}catch(e){}}   // a key played live: its kick must be in the engine first
+  if(t.type==='kb'&&EB.ready()&&EB.baseOk(t)){try{const k=kbP(t),pc=k.pm==='fixed'?(k.root|0):((p%12)+12)%12;(EB.kbPcs=EB.kbPcs||{})[t.id]=EB.kbPcs[t.id]||new Set();EB.kbPcs[t.id].add(pc);EB.kbSend(t,pc)}catch(e){}}   // a key played live: its kick must be in the engine first
   EB.flush();
   const send=on=>EB.send({cmd:'note',track:t.id,pitch:p,vel:Math.max(.01,vel/127),on});
   let ended=false;const go=on=>{if(on===false){if(ended)return;ended=true}send(on)};
