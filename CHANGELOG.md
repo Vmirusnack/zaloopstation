@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.20 (2026-12-12)
+
+### Fix: kicks from the sample pack, Kick Builder and Wavetable tracks were silent in the Windows and Mac apps
+- **The cause.** The desktop engine did not take the samples and wavetables the page sends (only the Android engine did). A track that plays from a sample (the pack kicks of the templates, Kick Builder) or from a wavetable got no sound, while Freeze played because then the page renders it. Unfreezing made it silent again.
+- **The fix.** The desktop engine now accepts `sample` and `wttable` like the Android one.
+- **One reader for the project.** The desktop engine now reads the project with the same code as the Android engine (Host.h). Before, it had its own shorter reader that skipped automation curves, Pro EQ bands, Wavetable configs and the delay compensation; now both engines understand every field, and a new one is added in one place.
+- The page sends the samples and tables before every project it sends (they used to go only at a few moments), and shows a message if the engine refuses a sample.
+
 ## 1.2.19 (2026-12-12)
 
 ### Live Imager scope and Clipper level in the native engine

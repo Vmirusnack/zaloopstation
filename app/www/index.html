@@ -10410,6 +10410,7 @@ EB.build=()=>{
 };
 EB.flush=force=>{
   if(!EB.ready())return;EB.dirty=false;
+  try{EB.syncTables()}catch(e){}   // a project that names a kick-pack sample, a table or a Kick Builder kick is never sent before they are (a kick that came out of Freeze or finished decoding after the engine started used to stay silent)
   const p=EB.build(),s=JSON.stringify(p);if(!force&&s===EB.last)return;EB.last=s;EB.send({cmd:'project',project:p});
 };
 EB.wtB64=a=>{const b=new Uint8Array(a.buffer,a.byteOffset,a.byteLength);let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(s)};
@@ -10450,6 +10451,7 @@ EB.msg=m=>{
     if(S.playing&&S.tracks.some(t=>t.type==='ls'))EB.startPlay()}
   else if(m.t==='state'){EB.playing=!!m.playing;if(m.probe&&EB.probeKey){const l=EB.probeF32(m.probe.l),r=EB.probeF32(m.probe.r);if(l&&r)EB.pr={l,r,ip:+m.probe.ip||0,op:+m.probe.op||0,t:performance.now()}}const p=m.master||[0,0];EB.peak=Math.max(p[0]||0,p[1]||0);EB.peakMax=Math.max(EB.peakMax||0,EB.peak);EB.paintMeter()}
   else if(m.t==='unsupported'){const k=(m.effects||[]).join(', ');if(k!==EB.warned){EB.warned=k;try{toast('Native engine skips effects it does not have yet: '+k)}catch(e){}}}
+  else if(m.t==='sample'&&m.error){EB.smpErr=m.id+': '+m.error;if(EB.smpSent)EB.smpSent[m.id]=0;try{toast('Kick sample not loaded in the engine: '+m.error)}catch(e){}}
   else if(m.t==='wavetable'&&m.error){try{toast('Wavetable not loaded: '+m.error)}catch(e){}}
   else if(m.t==='closed'||m.t==='exit'){EB.on=false;EB.info=null;EB.last='';EB.err=m.t==='exit'?'The engine stopped'+(m.err?': '+String(m.err).slice(-160):''):'The engine connection closed';EB.paint()}
 };

@@ -15,6 +15,7 @@
 #endif
 #include <juce_audio_devices/juce_audio_devices.h>
 #include "Core.h"
+#include "Host.h"
 
 namespace
 {
@@ -32,81 +33,14 @@ void boostWorker()
 
 std::vector<std::string> gUnsupported;   // effect types the engine does not have yet (filled while a project is read)
 
-le::FxSpec fxFromJson (const juce::var& fv)
-{
-    le::FxSpec f;
-    const auto type = fv.getProperty ("type", "").toString().toStdString();
-    f.init (le::fxTypeFromName (type));
-    if (f.type == le::FxType::None) gUnsupported.push_back (type);
-    f.on = (bool) fv.getProperty ("on", true);
-    if (auto* po = fv.getProperty ("p", {}).getDynamicObject())
-        for (const auto& kv : po->getProperties())
-        {
-            const auto k = kv.name.toString().toStdString();
-            if (kv.value.isString()) f.setStr (k, kv.value.toString().toStdString());
-            else if (kv.value.isBool()) f.setNum (k, (bool) kv.value ? 1.0 : 0.0);
-            else if (kv.value.isDouble() || kv.value.isInt() || kv.value.isInt64()) f.setNum (k, (double) kv.value);
-        }
-    return f;
-}
-std::vector<le::FxSpec> fxListFromJson (const juce::var& v)
-{
-    std::vector<le::FxSpec> out;
-    if (auto* arr = v.getArray()) for (const auto& fv : *arr) out.push_back (fxFromJson (fv));
-    return out;
-}
-
+// The project is read by the same code as the Android host (Host.h): the page's JSON text is parsed there, so both hosts understand every field
+// (automation lanes, Pro EQ bands, wavetable configs, the delay compensation, ...) and a new field is added in one place.
 le::Project projectFromJson (const juce::var& v)
 {
-    le::Project p;
-    p.bpm = (double) v.getProperty ("bpm", 140.0);
-    p.master = (float) (double) v.getProperty ("master", 1.0);
-    if (auto* lo = v.getProperty ("loop", {}).getDynamicObject())
-    { p.loop = (bool) lo->getProperty ("on"); p.loopStart = (double) lo->getProperty ("start"); p.loopEnd = (double) lo->getProperty ("end"); }
-    if (auto* arr = v.getProperty ("tracks", {}).getArray())
-        for (const auto& tv : *arr)
-        {
-            le::Track t;
-            t.id = (int) tv.getProperty ("id", 0); t.name = tv.getProperty ("name", "").toString().toStdString();
-            t.gain = (float) (double) tv.getProperty ("gain", 1.0); t.pan = (float) (double) tv.getProperty ("pan", 0.0);
-            t.mute = (bool) tv.getProperty ("mute", false); t.solo = (bool) tv.getProperty ("solo", false);
-            if (auto* so = tv.getProperty ("synth", {}).getDynamicObject())
-                for (const auto& kv : so->getProperties()) le::setSynthParam (t.synth, kv.name.toString().toStdString(), (float) (double) kv.value);
-            if (auto* clips = tv.getProperty ("clips", {}).getArray())
-                for (const auto& cv : *clips)
-                {
-                    le::Clip c; c.start = (double) cv.getProperty ("start", 0.0); c.len = (double) cv.getProperty ("len", 4.0);
-                    if (auto* notes = cv.getProperty ("notes", {}).getArray())
-                        for (const auto& nv : *notes)
-                            if (auto* a = nv.getArray(); a != nullptr && a->size() >= 3)
-                                c.notes.push_back ({ (double) (*a)[1], (double) (*a)[2], (int) (*a)[0], a->size() > 3 ? (float) (double) (*a)[3] : 0.8f });
-                    t.clips.push_back (std::move (c));
-                }
-            if (auto* io = tv.getProperty ("inst", {}).getDynamicObject())
-            {
-                t.inst.init (le::instTypeFromName (io->getProperty ("type").toString().toStdString()));
-                if (auto* po = io->getProperty ("p").getDynamicObject())
-                    for (const auto& kv : po->getProperties())
-                    {
-                        const auto k = kv.name.toString().toStdString();
-                        if (kv.value.isString()) t.inst.setStr (k, kv.value.toString().toStdString());
-                        else if (kv.value.isDouble() || kv.value.isInt() || kv.value.isInt64() || kv.value.isBool()) t.inst.setNum (k, (double) kv.value);
-                    }
-            }
-            t.fx = fxListFromJson (tv.getProperty ("fx", {}));
-            if (auto* so = tv.getProperty ("sends", {}).getDynamicObject())
-                for (const auto& kv : so->getProperties()) t.sends.push_back ({ kv.name.toString().getIntValue(), (float) (double) kv.value });
-            p.tracks.push_back (std::move (t));
-        }
-    if (auto* arr = v.getProperty ("buses", {}).getArray())
-        for (const auto& bv : *arr)
-        {
-            le::Bus b; b.id = (int) bv.getProperty ("id", 0); b.name = bv.getProperty ("name", "").toString().toStdString();
-            b.gain = (float) (double) bv.getProperty ("gain", 1.0); b.pan = (float) (double) bv.getProperty ("pan", 0.0); b.mute = (bool) bv.getProperty ("mute", false);
-            b.fx = fxListFromJson (bv.getProperty ("fx", {}));
-            p.buses.push_back (std::move (b));
-        }
-    p.masterFx = fxListFromJson (v.getProperty ("masterFx", {}));
+    le::Json j; std::vector<std::string> un;
+    if (! le::JsonParser::parse (juce::JSON::toString (v, true).toStdString(), j) || ! j.isObj()) return {};
+    auto p = le::projectFromJson (j, un);
+    for (const auto& u : un) gUnsupported.push_back (u);
     return p;
 }
 
@@ -252,6 +186,37 @@ private:
                     r.tableBank().setCustom (slot, ls::buildTableSet (fr.data(), (int) nf, m.getProperty ("name", "User").toString().toStdString()));
                 }
                 send (obj ({ { "t", "wavetable" }, { "slot", slot }, { "error", err } }));
+            }
+            else if (cmd == "sample")
+            {
+                // a decoded sample (the kick pack, a Kick Builder kick): base64 of little-endian float32 per channel ("l", and "r" when stereo), at "rate" Hz
+                juce::MemoryOutputStream a, b; juce::String err; const int id = (int) m.getProperty ("id", 0);
+                auto s = std::make_shared<le::Sample>(); s->rate = (double) m.getProperty ("rate", 48000.0);
+                const auto rs = m.getProperty ("r", "").toString();
+                if (! juce::Base64::convertFromBase64 (a, m.getProperty ("l", "").toString()) || a.getDataSize() < 8 * sizeof (float) || a.getDataSize() > 16u * 1024 * 1024) err = "bad data";
+                if (err.isEmpty() && rs.isNotEmpty() && (! juce::Base64::convertFromBase64 (b, rs) || b.getDataSize() != a.getDataSize())) err = "bad right channel";
+                if (err.isEmpty() && (s->rate < 8000 || s->rate > 384000)) err = "bad rate";
+                if (err.isEmpty())
+                {
+                    s->l.resize (a.getDataSize() / sizeof (float)); std::memcpy (s->l.data(), a.getData(), s->l.size() * sizeof (float));
+                    if (b.getDataSize() > 0) { s->r.resize (s->l.size()); std::memcpy (s->r.data(), b.getData(), s->r.size() * sizeof (float)); }
+                    r.setSample (id, s);
+                }
+                send (obj ({ { "t", "sample" }, { "id", id }, { "error", err } }));
+            }
+            else if (cmd == "wttable")
+            {
+                // Wavetable synth table: base64 of little-endian float32, frames of 2048 samples, for slot 0 or 1 of a track
+                juce::MemoryOutputStream raw; juce::String err; const int tid = (int) m.getProperty ("track", 0), slot = (int) m.getProperty ("slot", 0);
+                if (! juce::Base64::convertFromBase64 (raw, m.getProperty ("data", "").toString())) err = "bad data";
+                const size_t nf = raw.getDataSize() / sizeof (float) / 2048;
+                if (err.isEmpty() && (nf < 1 || nf > 256 || slot < 0 || slot > 1)) err = "bad size or slot";
+                if (err.isEmpty())
+                {
+                    std::vector<float> fr (nf * 2048); std::memcpy (fr.data(), raw.getData(), fr.size() * sizeof (float));
+                    r.setWtTable (tid, slot, le::WtTable::build ((int) nf, fr.data()));
+                }
+                send (obj ({ { "t", "wttable" }, { "track", tid }, { "slot", slot }, { "error", err } }));
             }
             else if (cmd == "stop") r.stop();
             else if (cmd == "panic") r.panic();
