@@ -225,6 +225,37 @@ int main()
         check (s.v[4] == 3 && s.v[6] == 0 && s.v[7] == 1, "clipper: option names map like the page");
         check (fxTypeFromName ("clip") == FxType::Clip, "clipper: the engine knows the name 'clip'");
     }
+    // Imager: bands, widths, flat sum and a mono-safe Stereoize
+    {
+        auto stereoNoise = [] (int n, unsigned seed) { std::mt19937 g (seed); std::uniform_real_distribution<float> d (-0.3f, 0.3f); std::vector<float> L ((size_t) n), R ((size_t) n); for (int i = 0; i < n; ++i) { const float m = d (g), s = d (g) * 0.6f; L[(size_t) i] = m + s; R[(size_t) i] = m - s; } return std::make_pair (L, R); };
+        auto runSt = [] (const std::vector<float>& l, const std::vector<float>& r, const std::function<void (FxSpec&)>& cfg) { FxSpec p; p.init (FxType::Imager); if (cfg) cfg (p); auto fx = makeFx (FxType::Imager, SR); auto L = l, R = r; for (size_t i = 0; i < L.size(); i += 512) { const int k = (int) std::min<size_t> (512, L.size() - i); fx->process (L.data() + i, R.data() + i, k, p); } return std::make_pair (L, R); };
+        auto sideRms = [] (const std::pair<std::vector<float>, std::vector<float>>& x, int a, int b) { double s = 0; for (int i = a; i < b; ++i) { const double v = (x.first[(size_t) i] - x.second[(size_t) i]) * 0.5; s += v * v; } return std::sqrt (s / (b - a)); };
+        auto midRms = [] (const std::pair<std::vector<float>, std::vector<float>>& x, int a, int b) { double s = 0; for (int i = a; i < b; ++i) { const double v = (x.first[(size_t) i] + x.second[(size_t) i]) * 0.5; s += v * v; } return std::sqrt (s / (b - a)); };
+        auto in = stereoNoise (N, 7);
+        auto flat = runSt (in.first, in.second, {});
+        double md = 0; for (int i = 20000; i < N; ++i) md = std::max (md, (double) std::fabs (flat.first[(size_t) i] - in.first[(size_t) i]));
+        // flat magnitude (the crossovers are all-pass overall), so compare energy, not samples
+        check (std::fabs (db (rms (flat.first, 20000, N) / rms (in.first, 20000, N))) < 0.2 && std::fabs (db (sideRms (flat, 20000, N) / sideRms (in, 20000, N))) < 0.2, "imager: width 0 keeps the level and the stereo image (the four bands add up flat)");
+        auto mono = runSt (in.first, in.second, [] (FxSpec& p) { p.v[0] = p.v[1] = p.v[2] = p.v[3] = -1; });
+        check (sideRms (mono, 20000, N) < 0.02 * sideRms (in, 20000, N), "imager: width -100 % in every band makes it mono");
+        auto wide = runSt (in.first, in.second, [] (FxSpec& p) { p.v[0] = p.v[1] = p.v[2] = p.v[3] = 1; });
+        check (std::fabs (db (sideRms (wide, 20000, N) / sideRms (in, 20000, N)) - 6.0) < 0.4 && std::fabs (db (midRms (wide, 20000, N) / midRms (in, 20000, N))) < 0.3, "imager: width +100 % doubles the side signal (+6 dB) and leaves the mid alone");
+        // a band only changes its own range: low band mono, a 60 Hz side tone disappears while a 4 kHz one stays
+        auto tone = [&] (double f) { std::vector<float> a (N), b (N); for (int i = 0; i < N; ++i) { const float v = (float) (0.3 * std::sin (2 * kPiD * f * i / SR)); a[(size_t) i] = v; b[(size_t) i] = -v; } return std::make_pair (a, b); };
+        auto lo = tone (40), hi = tone (4000);
+        auto cfg = [] (FxSpec& p) { p.v[0] = -1; };
+        check (sideRms (runSt (lo.first, lo.second, cfg), 20000, N) < 0.05 * sideRms (lo, 20000, N), "imager: a mono low band removes the side of a 40 Hz tone");
+        check (std::fabs (db (sideRms (runSt (hi.first, hi.second, cfg), 20000, N) / sideRms (hi, 20000, N))) < 0.3, "imager: ... and leaves a 4 kHz tone alone");
+        // Stereoize: a mono signal gets a side signal, the mono sum is unchanged
+        std::vector<float> m = in.first; for (size_t i = 0; i < m.size(); ++i) m[i] = 0.5f * (in.first[i] + in.second[i]);
+        auto stz = runSt (m, m, [] (FxSpec& p) { p.v[7] = 1; });
+        auto ref0 = runSt (m, m, {}); double dm = 0; for (int i = 20000; i < N; ++i) dm = std::max (dm, (double) std::fabs ((stz.first[(size_t) i] + stz.second[(size_t) i]) * 0.5 - (ref0.first[(size_t) i] + ref0.second[(size_t) i]) * 0.5));
+        check (sideRms (stz, 20000, N) > 0.1 * midRms (stz, 20000, N), "imager: Stereoize makes a side signal out of a mono one");
+        check (dm < 0.01, "imager: Stereoize leaves the mono sum alone");
+        auto og = runSt (in.first, in.second, [] (FxSpec& p) { p.v[8] = -6; });
+        check (std::fabs (db (rms (og.first, 20000, N) / rms (flat.first, 20000, N)) + 6.0) < 0.2, "imager: the output gain applies");
+        (void) md;
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

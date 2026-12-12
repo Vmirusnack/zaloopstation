@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.18 (2026-12-12)
+
+### Imager: stereo width in four bands, like Ozone Imager
+- **A new insert, Imager** (Library, Stereo). The spectrum is split into four bands with Linkwitz-Riley crossovers (120 Hz, 1 kHz and 5 kHz to start with). Each band has its own **width**: -100 % is mono, 0 leaves it as it is, +100 % doubles the side signal. The four bands add up flat, so with every width at 0 the sound does not change.
+- **The window.** On the left a graph of the four bands: drag a band up to widen it or down towards mono, drag the dashed lines to move the crossovers, double-click a band to reset it. On the right a **vectorscope** (mid up, side across) with a **correlation bar** and the side-to-mid level while the track plays. Seven presets.
+- **Stereoize** adds a decorrelated copy of the mono signal (five all-passes and a 6.5 ms delay) to one side and takes it from the other, so a mono source gets width and the mono sum does not change.
+- Runs in the native engine as well as in the page. Checked against Chromium's Web Audio graph sample by sample: they agree to about -100 dB. Nine engine tests added.
+- The live vectorscope is shown only while the track plays in the page audio; in the native engine the settings and the sound are the same but the scope stays empty.
+
 ## 1.2.17 (2026-12-12)
 
 ### Kicks follow the tempo

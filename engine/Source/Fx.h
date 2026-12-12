@@ -16,7 +16,7 @@ namespace le
 {
 constexpr double kPiD = 3.14159265358979323846;
 
-enum class FxType { None, Eq, Comp, Delay, Limiter, Filter, Reverb, Chorus, Phaser, Trem, Dist, Ott, Ladder, HarmDist, Rumble, ProEq, KeyHarm, Clip };
+enum class FxType { None, Eq, Comp, Delay, Limiter, Filter, Reverb, Chorus, Phaser, Trem, Dist, Ott, Ladder, HarmDist, Rumble, ProEq, KeyHarm, Clip, Imager };
 
 struct PDef { const char* k; float def; };
 
@@ -40,19 +40,20 @@ inline const std::vector<PDef>& fxDefs (FxType t)
              { "eat", 5 }, { "erl", 120 }, { "ed", 0 }, { "ef", 0 }, { "eb", 0 }, { "em", 0 }, { "bpm", 140 } },
         kh { { "key", 4 }, { "scale", 0 }, { "snap", 1 }, { "cut", 150 }, { "mix", 1 }, { "out", 0 }, { "N", 1024 }, { "nc", 0 } },
         clp { { "drive", 10 }, { "ceil", -1 }, { "soft", 0.25f }, { "mix", 1 }, { "mode", 0 }, { "sym", 0 }, { "os", 1 }, { "dc", 0 }, { "out", 0 } },
+        img { { "w1", 0 }, { "w2", 0 }, { "w3", 0 }, { "w4", 0 }, { "x1", 120 }, { "x2", 1000 }, { "x3", 5000 }, { "st", 0 }, { "out", 0 } },
         rum { { "amount", 0.6f }, { "decay", 1.4f }, { "tune", 55 }, { "res", 6 }, { "tone", 170 }, { "lc", 30 }, { "drive", 9 }, { "thr", -30 }, { "rel", 150 } };
     switch (t)
     {
         case FxType::Eq: return eq; case FxType::Comp: return comp; case FxType::Delay: return delay; case FxType::Limiter: return lim;
         case FxType::Filter: return filt; case FxType::Reverb: return rev; case FxType::Chorus: return cho; case FxType::Phaser: return pha;
-        case FxType::Trem: return tre; case FxType::Dist: return dis; case FxType::Ott: return ott; case FxType::Ladder: return lad; case FxType::HarmDist: return hd; case FxType::Clip: return clp; case FxType::Rumble: return rum; case FxType::KeyHarm: return kh; default: return none;   // ProEq has no named parameters: its bands are filled from the page's band list
+        case FxType::Trem: return tre; case FxType::Dist: return dis; case FxType::Ott: return ott; case FxType::Ladder: return lad; case FxType::HarmDist: return hd; case FxType::Clip: return clp; case FxType::Imager: return img; case FxType::Rumble: return rum; case FxType::KeyHarm: return kh; default: return none;   // ProEq has no named parameters: its bands are filled from the page's band list
     }
 }
 
 inline FxType fxTypeFromName (const std::string& n)
 {
     static const struct { const char* n; FxType t; } m[] = { { "eq", FxType::Eq }, { "comp", FxType::Comp }, { "delay", FxType::Delay }, { "limiter", FxType::Limiter }, { "filter", FxType::Filter },
-        { "reverb", FxType::Reverb }, { "chorus", FxType::Chorus }, { "phaser", FxType::Phaser }, { "trem", FxType::Trem }, { "dist", FxType::Dist }, { "ott", FxType::Ott }, { "ladder", FxType::Ladder }, { "hdist", FxType::HarmDist }, { "rumble", FxType::Rumble }, { "proq", FxType::ProEq }, { "keyharm", FxType::KeyHarm }, { "clip", FxType::Clip } };
+        { "reverb", FxType::Reverb }, { "chorus", FxType::Chorus }, { "phaser", FxType::Phaser }, { "trem", FxType::Trem }, { "dist", FxType::Dist }, { "ott", FxType::Ott }, { "ladder", FxType::Ladder }, { "hdist", FxType::HarmDist }, { "rumble", FxType::Rumble }, { "proq", FxType::ProEq }, { "keyharm", FxType::KeyHarm }, { "clip", FxType::Clip }, { "imager", FxType::Imager } };
     for (auto& e : m) if (n == e.n) return e.t;
     return FxType::None;
 }
@@ -60,7 +61,7 @@ inline FxType fxTypeFromName (const std::string& n)
 // the effect names the engine can run (sent to the page in the hello message, so the page keeps tracks with other effects in its own audio)
 inline const std::vector<std::string>& fxSupported()
 {
-    static const std::vector<std::string> v = { "eq", "comp", "delay", "limiter", "filter", "reverb", "chorus", "phaser", "trem", "dist", "ott", "ladder", "hdist", "rumble", "proq", "keyharm", "clip" };
+    static const std::vector<std::string> v = { "eq", "comp", "delay", "limiter", "filter", "reverb", "chorus", "phaser", "trem", "dist", "ott", "ladder", "hdist", "rumble", "proq", "keyharm", "clip", "imager" };
     return v;
 }
 
@@ -1137,6 +1138,61 @@ private:
     float cMode = -1, cSoft = -1, cSym = -9; bool haveCurve = false, first = true; int ver = 0; double gPre = 1, gPost = 1, gDry = 1, gWet = 0;
 };
 
+
+// ---- Imager: four-band stereo width (Linkwitz-Riley 4 crossovers) and a mono-safe Stereoize ---------------------------------------------
+// Width w runs from -1 (mono) through 0 (unchanged) to +1 (side signal doubled). Every band mixes L and R as  L' = a*L + b*R,  R' = b*L + a*R  with
+// a = (1+g)/2, b = (1-g)/2, g = 1+w. Stereoize adds a decorrelated copy of the mono signal to the left and subtracts it from the right, so the sum of both
+// channels (the mono signal) does not change. The page builds the same graph from Web Audio nodes.
+class ImagerFx : public Fx
+{
+public:
+    void prepare (double s) override { Fx::prepare (s); dlyLen = std::max (1, (int) std::lround (0.0065 * s)); dly.assign ((size_t) dlyLen + 1, 0.0f); dw = 0; for (auto& b : bq) b.reset(); for (auto& b : ap) b.reset(); }
+    void process (float* L, float* R, int n, const FxSpec& p) override
+    {
+        if (changed (p)) design (p);
+        const double tg = 1.0 - std::exp (-1.0 / (0.015 * sr)), st = std::clamp ((double) p.v[7], 0.0, 1.0), outT = dbToLin (p.v[8]);
+        double gT[4]; for (int b = 0; b < 4; ++b) gT[b] = 1.0 + std::clamp ((double) p.v[(size_t) b], -1.0, 1.0);
+        if (first) { for (int b = 0; b < 4; ++b) g[b] = gT[b]; sg = st * 0.8; og = outT; first = false; }
+        for (int i = 0; i < n; ++i)
+        {
+            double band[4][2];
+            for (int c = 0; c < 2; ++c)
+            {
+                const double x = c == 0 ? L[i] : R[i];
+                const double lo1 = bq[1].run (c, bq[0].run (c, x)), hi1 = bq[3].run (c, bq[2].run (c, x));
+                band[0][c] = ap[1].run (c, ap[0].run (c, lo1));
+                const double lo2 = bq[5].run (c, bq[4].run (c, hi1)), hi2 = bq[7].run (c, bq[6].run (c, hi1));
+                band[1][c] = ap[2].run (c, lo2);
+                band[2][c] = bq[9].run (c, bq[8].run (c, hi2)); band[3][c] = bq[11].run (c, bq[10].run (c, hi2));
+            }
+            double l = 0, r = 0;
+            for (int b = 0; b < 4; ++b)
+            {
+                g[b] += (gT[b] - g[b]) * tg;
+                const double a = (1 + g[b]) * 0.5, bb = (1 - g[b]) * 0.5;
+                l += a * band[b][0] + bb * band[b][1]; r += bb * band[b][0] + a * band[b][1];
+            }
+            sg += (st * 0.8 - sg) * tg; og += (outT - og) * tg;
+            double d = (l + r) * 0.5;                               // mono signal through five all-passes and a short delay
+            for (int k = 0; k < 5; ++k) d = dap[k].run (0, d);
+            dly[(size_t) dw] = (float) d; const int rp = (dw + 1) % (dlyLen + 1); d = dly[(size_t) rp]; dw = rp;
+            l += sg * d; r -= sg * d;
+            L[i] = (float) (l * og); R[i] = (float) (r * og);
+        }
+    }
+private:
+    void design (const FxSpec& p)
+    {
+        const double f1 = p.v[4], f2 = std::max (f1 * 1.05, (double) p.v[5]), f3 = std::max (f2 * 1.05, (double) p.v[6]), q = 0.70710678;
+        const double fs[3] = { f1, f2, f3 };
+        for (int s = 0; s < 3; ++s) { bq[(size_t) s * 4 + 0].set (Biquad::LP, sr, fs[s], q); bq[(size_t) s * 4 + 1].set (Biquad::LP, sr, fs[s], q); bq[(size_t) s * 4 + 2].set (Biquad::HP, sr, fs[s], q); bq[(size_t) s * 4 + 3].set (Biquad::HP, sr, fs[s], q); }
+        ap[0].set (Biquad::AP, sr, f2, q); ap[1].set (Biquad::AP, sr, f3, q); ap[2].set (Biquad::AP, sr, f3, q);
+        static const double df[5] = { 130, 420, 1300, 4000, 9000 };
+        for (int k = 0; k < 5; ++k) dap[k].set (Biquad::AP, sr, df[k], 0.8);
+    }
+    Biquad bq[12], ap[3], dap[5]; std::vector<float> dly; int dlyLen = 312, dw = 0; double g[4] { 1, 1, 1, 1 }, sg = 0, og = 1; bool first = true;
+};
+
 inline std::shared_ptr<Fx> makeFx (FxType t, double sr, const FxSpec* spec = nullptr)
 {
     std::shared_ptr<Fx> f;
@@ -1145,7 +1201,7 @@ inline std::shared_ptr<Fx> makeFx (FxType t, double sr, const FxSpec* spec = nul
         case FxType::Eq: f = std::make_shared<EqFx>(); break; case FxType::Comp: f = std::make_shared<CompFx>(); break; case FxType::Delay: f = std::make_shared<DelayFx>(); break;
         case FxType::Limiter: f = std::make_shared<LimiterFx>(); break; case FxType::Filter: f = std::make_shared<FilterFx>(); break; case FxType::Reverb: f = std::make_shared<ReverbFx>(); break;
         case FxType::Chorus: f = std::make_shared<ChorusFx>(); break; case FxType::Phaser: f = std::make_shared<PhaserFx>(); break; case FxType::Trem: f = std::make_shared<TremFx>(); break;
-        case FxType::Dist: f = std::make_shared<DistFx>(); break; case FxType::Ott: f = std::make_shared<OttFx>(); break; case FxType::Ladder: f = std::make_shared<LadderFx>(); break; case FxType::HarmDist: f = std::make_shared<HarmDistFx>(); break; case FxType::Rumble: f = std::make_shared<RumbleFx>(); break; case FxType::ProEq: f = std::make_shared<ProEqFx>(); break; case FxType::Clip: f = std::make_shared<ClipFx>(); break; case FxType::KeyHarm: f = std::make_shared<KeyHarmFx>(); break; default: return nullptr;
+        case FxType::Dist: f = std::make_shared<DistFx>(); break; case FxType::Ott: f = std::make_shared<OttFx>(); break; case FxType::Ladder: f = std::make_shared<LadderFx>(); break; case FxType::HarmDist: f = std::make_shared<HarmDistFx>(); break; case FxType::Rumble: f = std::make_shared<RumbleFx>(); break; case FxType::ProEq: f = std::make_shared<ProEqFx>(); break; case FxType::Clip: f = std::make_shared<ClipFx>(); break; case FxType::Imager: f = std::make_shared<ImagerFx>(); break; case FxType::KeyHarm: f = std::make_shared<KeyHarmFx>(); break; default: return nullptr;
     }
     f->prepare (sr); if (spec != nullptr) f->warm (*spec);
     return f;

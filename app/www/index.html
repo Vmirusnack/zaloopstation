@@ -512,10 +512,10 @@ input[type=range].pl:focus-visible{outline:2px solid var(--accent);outline-offse
 .cwrow{display:flex;align-items:center;gap:10px;margin:10px 14px 0}.cwrow .sp{flex:1}.cwrow .l{display:flex;gap:6px;align-items:center;color:var(--dim)}
 .cwst{color:var(--dim);font-size:11px}
 /* ============ Wavetable window ============ */
-#wtwin,#dswin,#kbwin,#cpwin{position:fixed;left:50%;top:50px;transform:translateX(-50%);z-index:56;background:var(--panel);border:1px solid var(--edge);border-radius:var(--r3);box-shadow:0 22px 60px rgba(0,0,0,.6);width:min(1010px,calc(100vw - 20px));max-height:calc(100vh - 70px);overflow:auto}
+#wtwin,#dswin,#kbwin,#cpwin,#imwin{position:fixed;left:50%;top:50px;transform:translateX(-50%);z-index:56;background:var(--panel);border:1px solid var(--edge);border-radius:var(--r3);box-shadow:0 22px 60px rgba(0,0,0,.6);width:min(1010px,calc(100vw - 20px));max-height:calc(100vh - 70px);overflow:auto}
 .cpro{display:flex;gap:14px;flex-wrap:wrap;padding:6px 2px 0;font-size:12px;color:var(--dim)}.cpro b{color:var(--text);font-variant-numeric:tabular-nums}.cpcut b{color:#ff5d5d}
-#cpwin .wtcv{touch-action:none;cursor:crosshair}
-#wtwin[hidden],#dswin[hidden],#kbwin[hidden],#cpwin[hidden]{display:none}
+#cpwin .wtcv,#imwin .wtcv{touch-action:none;cursor:crosshair}
+#wtwin[hidden],#dswin[hidden],#kbwin[hidden],#cpwin[hidden],#imwin[hidden]{display:none}
 #midiwin{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:58;background:var(--panel);border:1px solid var(--edge);border-radius:var(--r3);box-shadow:0 22px 60px rgba(0,0,0,.6);width:min(520px,calc(100vw - 20px));max-height:calc(100vh - 90px);overflow:auto}
 #midiwin[hidden]{display:none}#midiwin .cwh{cursor:default}
 .mdbody{padding:12px 14px;font-size:12px;line-height:1.5}.mdrow,.mdport{margin:3px 0}.mdok{color:#4ade80}.mdno{color:#f87171}.mdw{color:#fbbf24}
@@ -523,7 +523,7 @@ input[type=range].pl:focus-visible{outline:2px solid var(--accent);outline-offse
 .mdhint{margin:10px 0;padding:8px 10px;border-radius:8px;background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.35)}
 .mdmon{margin-top:10px;padding:8px 10px;border-radius:8px;background:rgba(0,0,0,.25);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px}.mdmon .mdh{font-family:inherit;opacity:.7;margin-bottom:4px}.mdd{opacity:.5}
 .kbcv{display:block;width:100%;height:130px;border-radius:var(--r2);margin-top:8px;cursor:pointer}
-#wtwin .cwh,#dswin .cwh,#kbwin .cwh,#cpwin .cwh{position:sticky;top:0;z-index:2}
+#wtwin .cwh,#dswin .cwh,#kbwin .cwh,#cpwin .cwh,#imwin .cwh{position:sticky;top:0;z-index:2}
 .wtg.g2d{grid-template-columns:minmax(0,1.8fr) minmax(0,1fr)}@media(max-width:820px){.wtg.g2d{grid-template-columns:1fr}}
 .wtbody{padding:10px 12px 12px;display:flex;flex-direction:column;gap:10px}
 .wtg{display:grid;gap:10px}.wtg.g2{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}.wtg.g3{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
@@ -619,12 +619,12 @@ input[type=range].pl:focus-visible{outline:2px solid var(--accent);outline-offse
 .phone .menu>*{min-height:34px}
 .phone #help .card{max-height:calc(100vh - 24px);overflow:auto}
 /* floating plug-in windows must fit on the small screen */
-.phone #eqwin,.phone #cwin,.phone #fxwin,.phone #midiwin,.phone #wtwin,.phone #dswin,.phone #kbwin,.phone #cpwin{top:4px!important;max-height:calc(100vh - 8px);overflow:auto;width:min(1010px,calc(100vw - 12px));-webkit-overflow-scrolling:touch}
+.phone #eqwin,.phone #cwin,.phone #fxwin,.phone #midiwin,.phone #wtwin,.phone #dswin,.phone #kbwin,.phone #cpwin,.phone #imwin{top:4px!important;max-height:calc(100vh - 8px);overflow:auto;width:min(1010px,calc(100vw - 12px));-webkit-overflow-scrolling:touch}
 .phone #fxwin{right:6px;left:auto;transform:none}
 .phone #appear{top:4px;bottom:4px;right:4px;width:min(316px,calc(100vw - 8px))}
 html.phone,html.phone body{width:100%;max-width:100%;overflow:hidden;overscroll-behavior:none}
 html.phone body{position:fixed;inset:0}
-.phone #eqwin,.phone #cwin,.phone #fxwin,.phone #midiwin,.phone #wtwin,.phone #dswin,.phone #kbwin,.phone #cpwin{max-width:calc(100% - 8px)}
+.phone #eqwin,.phone #cwin,.phone #fxwin,.phone #midiwin,.phone #wtwin,.phone #dswin,.phone #kbwin,.phone #cpwin,.phone #imwin{max-width:calc(100% - 8px)}
 .phone .dlgwrap>*{max-height:calc(100vh - 16px);overflow:auto}
 /* start page */
 .phone #welcome{padding:10px 14px 12px}
@@ -1135,6 +1135,7 @@ body[data-style=bitwig] ::-webkit-scrollbar-thumb{border-radius:0;border-width:1
     <tr><td>FX Riser / Impact</td><td>Risers, downlifters and noise sweeps last as long as the note you draw. Impact is a boom with a noise thud.</td></tr>
     <tr><td>Inserts → Clipper, Bitcrusher</td><td>Clipper pushes the signal into a ceiling (Classic, Hard with a knee, Soft or Cubic) with optional 4× oversampling. Click it to open the window: drag the dashed line for the ceiling, drag the handle on the curve for drive and ceiling. Put it on the master before the Limiter. Bitcrusher reduces the bit depth.</td></tr>
     <tr><td>Master → Glue</td><td>Switches the gentle glue compressor on the master bus on or off. The hard dance templates start with it off.</td></tr>
+    <tr><td>Inserts → Imager</td><td>Stereo width in four bands, like Ozone Imager. Drag a band up to widen it or down towards mono, drag the dashed lines for the crossovers. Stereoize adds a decorrelated copy of a mono signal without changing the mono sum. The vectorscope and the correlation bar show the stereo image while the track plays.</td></tr>
     <tr><td>Inserts → Compressor</td><td>Pro-C style. The display scrolls the input level (grey) and the gain reduction (orange, hanging from the top). Drag the dashed threshold line or the knee edges. Knobs: Threshold, Ratio (up to ∞), Knee, Range, Attack, Release, Hold, side-chain low cut, Gain and Mix. Eight styles (Clean, Classic, Opto, Vocal, Mastering, Bus, Punch, Pumping), Auto gain and presets. The curve on the right shows the real compression with a live dot. Sidechain: pick another track or bus (for example the kick ducking the bass); the grey line in the display then shows that track's level, and Listen plays the signal the compressor reacts to. There is no look-ahead, so it adds no delay.</td></tr>
     <tr><td>Inserts → Pro EQ</td><td>Click the curve or the name to open the editor. Double-click the graph to add a band (up to 8). Drag a node for frequency and gain, scroll over it for Q (for cuts: 12, 24 or 48 dB per octave). Right-click a node for the type: bell, shelves, cuts, notch. The grey area is the spectrum, after or before the EQ</td></tr>
   </table>
@@ -2211,6 +2212,7 @@ function makeFx(ctx,fx){
   let inst;
   if(fx.type==='proq'){inst=makeProQ(ctx,set,offline)}
   else if(fx.type==='clip'){inst=makeClipFx(ctx,set,val)}
+  else if(fx.type==='imager'){inst=makeImager(ctx,set,val)}
   else if(fx.type==='crush'){inst=makeHardFx(ctx,fx,set,val)}
   else if(fx.type==='hdist'){inst=makeDist(ctx,offline,fx.p,set)}
   else if(fx.type==='rumble'){inst=makeRumble(ctx,offline,fx.p,set,val)}
@@ -2324,10 +2326,11 @@ function renderFx(t){
     const [bp,bx]=el.querySelectorAll('button'),nm=el.querySelector('b');
     bp.onclick=()=>{fx.on=fx.on===false;rebuildFx(t);renderFx(t);changed()};
     bx.onclick=()=>{pushUndo();t.fx.splice(t.fx.indexOf(fx),1);rebuildFx(t);renderFx(t);changed()};
-    nm.onclick=()=>{if(fx.type==='proq'||fx.type==='comp'||fx.type==='hdist'||fx.type==='clip')return openFx(t,fx);open?FXUI.open.delete(fx.id):FXUI.open.add(fx.id);renderFx(t)};
+    nm.onclick=()=>{if(fx.type==='proq'||fx.type==='comp'||fx.type==='hdist'||fx.type==='clip'||fx.type==='imager')return openFx(t,fx);open?FXUI.open.delete(fx.id):FXUI.open.add(fx.id);renderFx(t)};
     if(fx.type==='proq'){const cv=document.createElement('canvas');cv.width=216;cv.height=44;cv.className='eqmini';cv.title='Open the EQ';cv.onclick=()=>openEq(t,fx);el.appendChild(cv);eqMiniDraw(cv,fx)}
     else if(fx.type==='comp'){const cv=document.createElement('canvas');cv.width=216;cv.height=44;cv.className='eqmini';cv.title='Open the compressor';cv.onclick=()=>openComp(t,fx);el.appendChild(cv);compMiniDraw(cv,fx)}
     else if(fx.type==='hdist'){const cv=document.createElement('canvas');cv.width=216;cv.height=44;cv.className='eqmini';cv.title='Open the distortion';cv.onclick=()=>openDist(t,fx);el.appendChild(cv);distMiniDraw(cv,fx)}
+    else if(fx.type==='imager'){const cv=document.createElement('canvas');cv.width=216;cv.height=44;cv.className='eqmini';cv.title='Open the imager';cv.onclick=()=>openImager(t,fx);el.appendChild(cv);imMiniDraw(cv,fx)}
     else if(fx.type==='clip'){const cv=document.createElement('canvas');cv.width=216;cv.height=44;cv.className='eqmini';cv.title='Open the clipper';cv.onclick=()=>openClip(t,fx);el.appendChild(cv);clipMiniDraw(cv,fx)}
     else if(open){
       const body=fxParamsBody(t,fx);
@@ -3132,7 +3135,7 @@ function fxChanged(t){
   refreshInserts(t);if(bottomOpen&&bottomMode==='dev')renderDevices();if(insShown(t))renderFx(t);refreshFxWin();if(typeof refreshDistWin==='function')refreshDistWin();
   if(EQW.el&&!EQW.el.hidden){const f=eqFx(),b=$('eqPw');if(f&&b)b.classList.toggle('on',f.on!==false)}
 }
-function openFx(t,fx){if(fx.type==='clip')openClip(t,fx);else if(fx.type==='proq')openEq(t,fx);else if(fx.type==='comp')openComp(t,fx);else if(fx.type==='hdist')openDist(t,fx);else openFxWin(t,fx)}
+function openFx(t,fx){if(fx.type==='imager')openImager(t,fx);else if(fx.type==='clip')openClip(t,fx);else if(fx.type==='proq')openEq(t,fx);else if(fx.type==='comp')openComp(t,fx);else if(fx.type==='hdist')openDist(t,fx);else openFxWin(t,fx)}
 function addInsert(t,type,open){
   if((t.fx||[]).length>=MAX_FX)return toast('Up to '+MAX_FX+' inserts per strip');
   pushUndo();const fx=newFx(type);t.fx.push(fx);FXUI.open.add(fx.id);rebuildFx(t);fxChanged(t);changed();if(open)openFx(t,fx);return fx;
@@ -4767,7 +4770,7 @@ function laneMenu(e,t){
   showMenu({getBoundingClientRect:()=>({left:e.clientX,bottom:e.clientY,top:e.clientY})},items);
 }
 document.addEventListener('contextmenu',e=>{
-  if(!e.target.closest)return;if(e.target.closest('#eqwin,#fxwin,#cpwin,input,select,textarea,.menu'))return;
+  if(!e.target.closest)return;if(e.target.closest('#eqwin,#fxwin,#cpwin,#imwin,input,select,textarea,.menu'))return;
   const th=e.target.closest('.th');if(th){const t=S.tracks.find(x=>x.id===+th.dataset.id);if(t)trackMenu(e,t);return}
   const rg=e.target.closest('.region');if(rg&&!(typeof AT!=='undefined'&&AT!=='ptr'&&AT!=='str')){const r=findRegion(+rg.dataset.id);if(r)regionMenu(e,r);return}
   if(!rg&&e.target.classList.contains('lane')&&!(typeof AT!=='undefined'&&AT==='pen')){const t=S.tracks.find(x=>String(x.id)===e.target.dataset.id);if(t)laneMenu(e,t)}
@@ -5629,6 +5632,11 @@ Object.assign(FX_DEFS,{
     {k:'dc',label:'DC filter',def:'off',opts:['off','on']},
     {k:'out',label:'Output',min:-12,max:12,def:0,u:'db'}],
     init(p){p.mode='hard'}},     // older projects have no mode and keep the Classic curve; a new Clipper starts as a hard clip with a small knee
+  imager:{name:'Imager',params:[
+    {k:'w1',label:'Low width',min:-1,max:1,def:0,u:'pct'},{k:'w2',label:'Low-mid width',min:-1,max:1,def:0,u:'pct'},
+    {k:'w3',label:'High-mid width',min:-1,max:1,def:0,u:'pct'},{k:'w4',label:'High width',min:-1,max:1,def:0,u:'pct'},
+    {k:'x1',label:'Crossover 1',min:40,max:400,def:120,log:1,u:'hz'},{k:'x2',label:'Crossover 2',min:300,max:4000,def:1000,log:1,u:'hz'},{k:'x3',label:'Crossover 3',min:2000,max:14000,def:5000,log:1,u:'hz'},
+    {k:'st',label:'Stereoize',min:0,max:1,def:0,u:'pct'},{k:'out',label:'Output',min:-12,max:12,def:0,u:'db'}]},
   crush:{name:'Bitcrusher',params:[
     {k:'bits',label:'Bits',min:2,max:16,def:8,u:'n'},{k:'drive',label:'Drive',min:0,max:24,def:0,u:'db'},{k:'mix',label:'Mix',min:0,max:1,def:.6,u:'pct'}]}
 });
@@ -7389,6 +7397,180 @@ function cpFrame(force){
   }
 }
 function cpLoop(){cancelAnimationFrame(CP.raf);const f=()=>{if(!CP.el||CP.el.hidden)return;cpFrame(false);CP.raf=requestAnimationFrame(f)};CP.raf=requestAnimationFrame(f)}
+/* ============ Imager (stereo width in four bands, like Ozone Imager) ============
+   Each band changes the width of its own part of the spectrum: -100 % is mono, 0 leaves it, +100 % doubles the side signal. Stereoize adds a decorrelated copy of the mono
+   signal to one side and takes it from the other, so the mono sum stays the same. The engine (ImagerFx in Fx.h) runs the same filters and gains. */
+function makeImager(ctx,set,val){
+  const q=Math.SQRT1_2,dbq=20*Math.log10(q),bf=(type,Q)=>{const f=ctx.createBiquadFilter();f.type=type;f.Q.value=Q;return f};
+  const lp=()=>bf('lowpass',dbq),hp=()=>bf('highpass',dbq),apf=()=>bf('allpass',q);
+  const chain=(src,list)=>{let n=src;list.forEach(x=>{n.connect(x);n=x});return n};
+  const inn=ctx.createGain();inn.channelCount=2;inn.channelCountMode='explicit';
+  const L1=[lp(),lp()],H1=[hp(),hp()],L2=[lp(),lp()],H2=[hp(),hp()],L3=[lp(),lp()],H3=[hp(),hp()],A20=apf(),A30=apf(),A31=apf();
+  const lo1=chain(inn,L1),hi1=chain(inn,H1);
+  const b0=chain(lo1,[A20,A30]);
+  const lo2=chain(hi1,L2),hi2=chain(hi1,H2);
+  const b1=chain(lo2,[A31]);
+  const b2=chain(hi2,L3),b3=chain(hi2,H3);
+  const bm=ctx.createChannelMerger(2),bands=[b0,b1,b2,b3],gs=[];
+  bands.forEach(b=>{
+    const sp=ctx.createChannelSplitter(2);b.connect(sp);
+    const mk=(from,to)=>{const g=ctx.createGain();sp.connect(g,from);g.connect(bm,0,to);return g};
+    gs.push({ll:mk(0,0),rl:mk(1,0),lr:mk(0,1),rr:mk(1,1)});
+  });
+  /* Stereoize */
+  const sp2=ctx.createChannelSplitter(2),fm=ctx.createChannelMerger(2);bm.connect(sp2);sp2.connect(fm,0,0);sp2.connect(fm,1,1);
+  const mono=ctx.createGain();mono.channelCount=1;mono.channelCountMode='explicit';
+  [0,1].forEach(c=>{const g=ctx.createGain();g.gain.value=.5;sp2.connect(g,c);g.connect(mono)});
+  const dap=[130,420,1300,4000,9000].map(f=>{const a=bf('allpass',.8);a.frequency.value=f;return a});
+  const dd=ctx.createDelay(.05);dd.delayTime.value=Math.round(.0065*ctx.sampleRate)/ctx.sampleRate;
+  const stG=ctx.createGain(),pos=ctx.createGain(),neg=ctx.createGain();neg.gain.value=-1;
+  chain(mono,dap).connect(dd);dd.connect(stG);stG.connect(pos);stG.connect(neg);pos.connect(fm,0,0);neg.connect(fm,0,1);
+  const outG=ctx.createGain();fm.connect(outG);
+  const inst={in:inn,out:outG,anL:null,anR:null,update(p){
+    for(let b=0;b<4;b++){const g=1+clamp(val(p,'w'+(b+1)),-1,1),a=(1+g)/2,c=(1-g)/2;set(gs[b].ll.gain,a);set(gs[b].rr.gain,a);set(gs[b].rl.gain,c);set(gs[b].lr.gain,c)}
+    const f1=val(p,'x1'),f2=Math.max(f1*1.05,val(p,'x2')),f3=Math.max(f2*1.05,val(p,'x3'));
+    [...L1,...H1].forEach(n=>set(n.frequency,f1));[...L2,...H2,A20].forEach(n=>set(n.frequency,f2));[...L3,...H3,A30,A31].forEach(n=>set(n.frequency,f3));
+    set(stG.gain,clamp(val(p,'st'),0,1)*.8);set(outG.gain,Math.pow(10,val(p,'out')/20));
+  },
+  tap(){if(inst.anL)return;const s=ctx.createChannelSplitter(2),a=ctx.createAnalyser(),b=ctx.createAnalyser();a.fftSize=b.fftSize=1024;a.smoothingTimeConstant=b.smoothingTimeConstant=0;outG.connect(s);s.connect(a,0);s.connect(b,1);inst.anL=a;inst.anR=b},
+  dispose(){try{inn.disconnect()}catch(e){}}};
+  return inst;
+}
+const IMD=Object.fromEntries(FX_DEFS.imager.params.map(d=>[d.k,d]));
+const IMV=(p,k)=>p[k]===undefined?IMD[k].def:p[k];
+const IM_COL=['#ff6b6b','#ffb347','#6ee7a1','#5aa9ff'],IM_NAMES=['Low','Low-mid','High-mid','High'];
+const IM={tid:null,fid:null,el:null,raf:0,lastSig:0,corr:0,peak:.2,live:false,bL:null,bR:null,sideDb:0};
+const imT=()=>insTarget(IM.tid),imFx=()=>{const t=imT();return t&&(t.fx||[]).find(f=>f.id===IM.fid)};
+const IM_PRE=[
+  ['Mono bass, wide highs',{w1:-1,w2:0,w3:.3,w4:.6}],
+  ['Hard dance: tight low end, open top',{w1:-1,w2:-.1,w3:.25,w4:.5,x1:140}],
+  ['Wider everything (+40 %)',{w1:.4,w2:.4,w3:.4,w4:.4}],
+  ['Narrow mids, wide highs',{w1:-.5,w2:-.4,w3:0,w4:.5}],
+  ['Stereoize a mono source',{w1:-1,w2:0,w3:.2,w4:.3,st:.6}],
+  ['Mono (all bands −100 %)',{w1:-1,w2:-1,w3:-1,w4:-1}],
+  ['Reset',{}]
+];
+const imX=(f,W)=>Math.log(f/20)/Math.log(1000)*W,imF=(x,W)=>20*Math.pow(1000,x/W),imY=(w,H)=>H*(.5-w*.43);
+function imBandEdges(p){const x1=IMV(p,'x1'),x2=Math.max(x1*1.05,IMV(p,'x2')),x3=Math.max(x2*1.05,IMV(p,'x3'));return [20,x1,x2,x3,20000]}
+function imMiniDraw(cv,fx){
+  const g=cv.getContext('2d'),W=cv.width,H=cv.height,{dim}=dwColors(),p=fx.p,e=imBandEdges(p);
+  g.clearRect(0,0,W,H);g.fillStyle='rgba(0,0,0,.18)';g.fillRect(0,0,W,H);
+  g.strokeStyle='rgba(128,128,128,.4)';g.beginPath();g.moveTo(0,H/2);g.lineTo(W,H/2);g.stroke();
+  for(let b=0;b<4;b++){const x0=imX(e[b],W),x1=imX(e[b+1],W),w=clamp(IMV(p,'w'+(b+1)),-1,1),y=imY(w,H);g.fillStyle=IM_COL[b];g.globalAlpha=.4;g.fillRect(x0+1,Math.min(y,H/2),x1-x0-2,Math.abs(y-H/2)||1);g.globalAlpha=1;g.fillRect(x0+1,y-1,x1-x0-2,2)}
+  g.fillStyle=dim;g.font='10px sans-serif';g.fillText('Stereoize '+Math.round(IMV(p,'st')*100)+'%',5,H-4);
+}
+function openImager(t,fx){
+  IM.tid=insKey(t);IM.fid=fx.id;IM.lastSig=0;
+  if(!IM.el){
+    const el=document.createElement('div');el.id='imwin';el.hidden=true;el.setAttribute('role','dialog');el.setAttribute('aria-label','Imager');document.body.appendChild(el);IM.el=el;
+    el.addEventListener('keydown',e=>{if(e.target.closest('input,select'))e.stopPropagation();if(e.key==='Escape')closeImager()});
+  }
+  IM.el.hidden=false;renderImWin();imLoop();
+}
+function closeImager(){if(IM.el)IM.el.hidden=true;cancelAnimationFrame(IM.raf);IM.raf=0}
+function refreshImWin(){if(IM.el&&!IM.el.hidden)renderImWin()}
+function renderImWin(){
+  const t=imT(),fx=imFx();if(!t||!fx){closeImager();return}
+  const el=IM.el,p=fx.p,upd=()=>{fxUpdate(t,fx);imFrame(true)};
+  const knob=(host,key,label,fmt)=>{const d=IMD[key];return wtKnob(host,label||d.label,p,key,{min:d.min,max:d.max,def:d.def,log:d.log,f:fmt},upd)};
+  const pct=v=>(v>0?'+':'')+Math.round(v*100)+'%',hz=v=>v>=1000?(v/1000).toFixed(v>=10000?1:2)+' kHz':Math.round(v)+' Hz';
+  el.innerHTML='<div class="cwh" id="imHead"><b>Imager</b><span class="eqsub">'+esc(insName(t))+'</span><span class="sp"></span></div><div class="wtbody"></div>';
+  const head=el.querySelector('#imHead'),body=el.querySelector('.wtbody');
+  const pre=document.createElement('select');pre.className='sb';pre.style.width='210px';pre.setAttribute('aria-label','Presets');
+  pre.innerHTML='<option value="">Presets…</option>'+IM_PRE.map(([n],i)=>'<option value="'+i+'">'+esc(n)+'</option>').join('');
+  pre.onchange=e=>{const i=e.target.value;if(i==='')return;pushUndo();const q={};FX_DEFS.imager.params.forEach(d=>q[d.k]=d.def);Object.assign(q,IM_PRE[+i][1]);fx.p=q;fxUpdate(t,fx);changed();renderImWin()};
+  const pw=document.createElement('button');pw.className='mini pw'+(fx.on===false?'':' on');pw.textContent='⏻';pw.title='Bypass on/off';pw.onclick=()=>{toggleInsert(t,fx);pw.classList.toggle('on',fx.on!==false)};
+  const x=document.createElement('button');x.className='mini';x.textContent='✕';x.setAttribute('aria-label','Close');x.onclick=closeImager;
+  head.append(pre,pw,x);
+  head.onpointerdown=e=>{
+    if(e.target.closest('button,select'))return;const r=el.getBoundingClientRect(),dx=e.clientX-r.left,dy=e.clientY-r.top;
+    const mv=ev=>{el.style.left=clamp(ev.clientX-dx,0,window.innerWidth-120)+'px';el.style.top=clamp(ev.clientY-dy,0,window.innerHeight-60)+'px';el.style.transform='none'};
+    const up=()=>{window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up)};window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up)};
+  const r1=document.createElement('div');r1.className='wtg g2';r1.style.gridTemplateColumns='minmax(0,1.7fr) minmax(0,1fr)';body.appendChild(r1);
+  const bs=wtSec(r1,'Width by band');
+  const cb=document.createElement('canvas');cb.id='imBands';cb.className='wtcv';cb.setAttribute('aria-label','Width of the four bands. Drag a band up or down, drag the lines to move the crossovers');bs.appendChild(cb);
+  wtSizeCv(cb,Math.min(560,window.innerWidth-70),230);
+  const hint=document.createElement('div');hint.className='cpro';hint.innerHTML='<span class="hint">'+cpTr('Drag a band up (wider) or down (narrower, bottom = mono). Drag the lines for the crossovers. Double-click a band to reset it.')+'</span>';bs.appendChild(hint);
+  const ss=wtSec(r1,'Vectorscope');
+  const cs=document.createElement('canvas');cs.id='imScope';cs.className='wtcv';cs.style.cursor='default';cs.setAttribute('aria-label','Vectorscope and correlation');ss.appendChild(cs);wtSizeCv(cs,Math.min(260,window.innerWidth-70),230);
+  const ro=document.createElement('div');ro.className='cpro';ro.id='imRo';ss.appendChild(ro);
+  /* band graph interaction */
+  const hit=(ev)=>{const r=cb.getBoundingClientRect(),xf=(ev.clientX-r.left)/r.width,yf=(ev.clientY-r.top)/r.height,e=imBandEdges(p);
+    const px=(ev.clientX-r.left);let near=-1;for(let i=1;i<=3;i++){const xx=imX(e[i],r.width);if(Math.abs(px-xx)<=8)near=i}
+    if(near>0)return {kind:'x',i:near,r};
+    const f=imF(clamp(px,0,r.width),r.width);let b=0;for(let i=0;i<4;i++)if(f>=e[i])b=i;return {kind:'w',i:b,r,yf}};
+  cb.onpointermove=ev=>{if(cb.hasPointerCapture&&cb.hasPointerCapture(ev.pointerId))return;cb.style.cursor=hit(ev).kind==='x'?'col-resize':'ns-resize'};
+  cb.onpointerdown=ev=>{
+    const h0=hit(ev);pushUndo();cb.setPointerCapture(ev.pointerId);
+    const setKnob=k=>{const inp=body.querySelector('input[data-key="'+k+'"]');if(inp&&inp._setv)inp._setv(p[k])};
+    const mv=e2=>{
+      const r=h0.r;
+      if(h0.kind==='w'){const yf=clamp((e2.clientY-r.top)/r.height,0,1);let w=clamp((.5-yf)/.43,-1,1);if(Math.abs(w)<.03)w=0;const k='w'+(h0.i+1);p[k]=+w.toFixed(3);setKnob(k)}
+      else{const k='x'+h0.i,d=IMD[k],lo=h0.i>1?IMV(p,'x'+(h0.i-1))*1.1:d.min,hi=h0.i<3?IMV(p,'x'+(h0.i+1))/1.1:d.max;
+        p[k]=+clamp(imF(clamp(e2.clientX-r.left,0,r.width),r.width),Math.max(d.min,lo),Math.min(d.max,hi)).toFixed(1);setKnob(k)}
+      upd();changed();
+    };
+    mv(ev);cb.onpointermove=mv;cb.onpointerup=()=>{cb.onpointermove=null;cb.onpointerup=null;cb.onpointermove=e3=>{if(!(cb.hasPointerCapture&&cb.hasPointerCapture(e3.pointerId)))cb.style.cursor=hit(e3).kind==='x'?'col-resize':'ns-resize'}};
+  };
+  cb.ondblclick=ev=>{const h=hit(ev);if(h.kind!=='w')return;pushUndo();const k='w'+(h.i+1);p[k]=0;const inp=body.querySelector('input[data-key="'+k+'"]');if(inp&&inp._setv)inp._setv(0);upd();changed()};
+  /* controls */
+  const r2=document.createElement('div');r2.className='wtg g3';body.appendChild(r2);
+  const s1=wtSec(r2,'Width'),k1=document.createElement('div');k1.className='wtk';s1.appendChild(k1);
+  [['w1','Low'],['w2','Low-mid'],['w3','High-mid'],['w4','High']].forEach(([k,l])=>knob(k1,k,l,pct).dataset.key=k);
+  const s2=wtSec(r2,'Crossovers'),k2=document.createElement('div');k2.className='wtk';s2.appendChild(k2);
+  [['x1','Crossover 1'],['x2','Crossover 2'],['x3','Crossover 3']].forEach(([k,l])=>knob(k2,k,l,hz).dataset.key=k);
+  const s3=wtSec(r2,'Stereoize · Output'),k3=document.createElement('div');k3.className='wtk';s3.appendChild(k3);
+  knob(k3,'st','Stereoize',v=>Math.round(v*100)+'%').dataset.key='st';knob(k3,'out','Output',v=>(v>0?'+':'')+v.toFixed(1)+' dB').dataset.key='out';
+  imFrame(true);
+}
+function imDrawBands(cv,p){
+  if(!cv)return;const g=cv.getContext('2d'),W=cv.width,H=cv.height,d=cv.width/cv.clientWidth||1,{dim}=dwColors(),e=imBandEdges(p);
+  g.clearRect(0,0,W,H);const bg=g.createLinearGradient(0,0,0,H);bg.addColorStop(0,'rgba(10,12,18,.9)');bg.addColorStop(1,'rgba(0,0,0,.55)');g.fillStyle=bg;g.fillRect(0,0,W,H);
+  g.font=(9*d)+'px sans-serif';g.lineWidth=1;
+  [[1,'+100%'],[.5,'+50%'],[0,'0'],[-.5,'−50%'],[-1,'mono']].forEach(([w,l])=>{const y=imY(w,H);g.strokeStyle=w===0?'rgba(190,190,205,.45)':'rgba(128,128,140,.16)';g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke();g.fillStyle=dim;g.fillText(cpTr(l),W-34*d,y-2*d)});
+  [50,100,200,500,1000,2000,5000,10000].forEach(f=>{const x=imX(f,W);g.strokeStyle='rgba(128,128,140,.12)';g.beginPath();g.moveTo(x,0);g.lineTo(x,H);g.stroke();g.fillStyle=dim;g.fillText(f>=1000?(f/1000)+'k':f,x+3*d,H-4*d)});
+  const y0=imY(0,H);
+  for(let b=0;b<4;b++){
+    const x0=imX(e[b],W),x1=imX(e[b+1],W),w=clamp(IMV(p,'w'+(b+1)),-1,1),y=imY(w,H);
+    g.fillStyle=IM_COL[b];g.globalAlpha=.28;g.fillRect(x0+1,Math.min(y,y0),x1-x0-2,Math.abs(y-y0)||1);g.globalAlpha=1;
+    g.fillRect(x0+2,y-1.5*d,x1-x0-4,3*d);
+    g.fillStyle='#fff';g.font=(11*d)+'px sans-serif';g.textAlign='center';g.fillText((w>0?'+':'')+Math.round(w*100)+'%',(x0+x1)/2,y+(w>=0?-7*d:15*d));g.textAlign='left';g.font=(9*d)+'px sans-serif';
+  }
+  for(let i=1;i<=3;i++){const x=imX(e[i],W);g.strokeStyle='rgba(255,255,255,.55)';g.setLineDash([5*d,4*d]);g.beginPath();g.moveTo(x,0);g.lineTo(x,H);g.stroke();g.setLineDash([]);
+    g.fillStyle='#fff';g.beginPath();g.arc(x,12*d,5*d,0,7);g.fill();g.fillStyle=dim;g.fillText(e[i]>=1000?(e[i]/1000).toFixed(2)+' kHz':Math.round(e[i])+' Hz',x+7*d,16*d)}
+}
+function imDrawScope(cv,live){
+  if(!cv)return;const g=cv.getContext('2d'),W=cv.width,H=cv.height,d=cv.width/cv.clientWidth||1,{acc,dim}=dwColors(),cx=W/2,cy=(H-20*d)/2,R=Math.min(cx,cy)-6*d;
+  if(!IM.scopeInit||IM.scopeInit!==W){IM.scopeInit=W;g.fillStyle='#0a0c12';g.fillRect(0,0,W,H)}
+  g.fillStyle='rgba(10,12,18,'+(live?.3:1)+')';g.fillRect(0,0,W,H);
+  g.strokeStyle='rgba(128,128,140,.25)';g.lineWidth=1;g.beginPath();g.arc(cx,cy,R,0,7);g.moveTo(cx,cy-R);g.lineTo(cx,cy+R);g.moveTo(cx-R,cy);g.lineTo(cx+R,cy);
+  g.moveTo(cx-R*.707,cy+R*.707);g.lineTo(cx+R*.707,cy-R*.707);g.moveTo(cx-R*.707,cy-R*.707);g.lineTo(cx+R*.707,cy+R*.707);g.stroke();
+  g.fillStyle=dim;g.font=(9*d)+'px sans-serif';g.fillText('L',cx-R*.707-10*d,cy-R*.707-2*d);g.fillText('R',cx+R*.707+3*d,cy-R*.707-2*d);g.fillText('M',cx+3*d,cy-R-1*d);g.fillText('S',cx+R+2*d,cy-3*d);
+  if(live&&IM.bL){
+    const a=IM.bL,b=IM.bR,n=a.length;let pk=0;for(let i=0;i<n;i++)pk=Math.max(pk,Math.abs(a[i]),Math.abs(b[i]));IM.peak=Math.max(.05,pk,IM.peak*.97);const sc=R/IM.peak;
+    g.strokeStyle=acc;g.globalAlpha=.8;g.lineWidth=1.2*d;g.beginPath();
+    for(let i=0;i<n;i++){const l=a[i],r=b[i],px=cx+(r-l)*.7071*sc,py=cy-(l+r)*.7071*sc;i?g.lineTo(px,py):g.moveTo(px,py)}g.stroke();g.globalAlpha=1;
+  }else{g.fillStyle=dim;g.textAlign='center';g.fillText(cpTr(IM.hint||'Play the track to see its stereo image here.'),cx,cy+4*d);g.textAlign='left'}
+  /* correlation bar */
+  const by=H-12*d,bw=W-24*d;g.fillStyle='rgba(128,128,140,.2)';g.fillRect(12*d,by-3*d,bw,6*d);g.fillStyle='rgba(128,128,140,.6)';g.fillRect(12*d+bw/2-d/2,by-6*d,d,12*d);
+  if(live){const c=IM.corr,x=12*d+(c+1)/2*bw;g.fillStyle=c<0?'#ff5d5d':acc;g.fillRect(Math.min(x,12*d+bw/2),by-3*d,Math.abs(x-(12*d+bw/2)),6*d);g.fillStyle='#fff';g.fillRect(x-d,by-6*d,2*d,12*d)}
+  g.fillStyle=dim;g.fillText('−1',3*d,by+3*d);g.fillText('+1',W-14*d,by+3*d);
+}
+function imFrame(force){
+  const fx=imFx(),t=imT();if(!fx||!t||!IM.el||IM.el.hidden)return;const p=fx.p,inst=t.ch&&t.ch.fx&&t.ch.fx.find(f=>f.id===fx.id),now=performance.now();
+  imDrawBands(IM.el.querySelector('#imBands'),p);
+  if(!force&&inst&&inst.tap&&fx.on!==false){
+    inst.tap();const a=IM.bL||(IM.bL=new Float32Array(1024)),b=IM.bR||(IM.bR=new Float32Array(1024));
+    inst.anL.getFloatTimeDomainData(a);inst.anR.getFloatTimeDomainData(b);
+    let ll=0,rr=0,lr=0,mm=0,ss=0;for(let i=0;i<1024;i++){ll+=a[i]*a[i];rr+=b[i]*b[i];lr+=a[i]*b[i];const m=(a[i]+b[i])*.5,s=(a[i]-b[i])*.5;mm+=m*m;ss+=s*s}
+    if(ll+rr>1e-6){IM.lastSig=now;const c=lr/Math.sqrt(ll*rr+1e-12);IM.corr=IM.corr*.8+c*.2;IM.sideDb=10*Math.log10((ss+1e-12)/(mm+1e-12))}
+    IM.hint='Play the track to see its stereo image here.';
+  }else if(!inst||!inst.tap)IM.hint='This track plays in the native engine, so the live scope is not shown. The sound is the same.';
+  IM.live=now-IM.lastSig<700;imDrawScope(IM.el.querySelector('#imScope'),IM.live);
+  const ro=IM.el.querySelector('#imRo');
+  if(ro)ro.innerHTML=IM.live?'<span>'+cpTr('Correlation')+' <b>'+(IM.corr>0?'+':'')+IM.corr.toFixed(2)+'</b></span><span>'+cpTr('Side vs mid')+' <b>'+IM.sideDb.toFixed(1)+'</b> dB</span>':'';
+}
+function imLoop(){cancelAnimationFrame(IM.raf);const f=()=>{if(!IM.el||IM.el.hidden)return;imFrame(false);IM.raf=requestAnimationFrame(f)};IM.raf=requestAnimationFrame(f)}
 function renderDistWin(){
   const t=dwT(),fx=dwFx();if(!t||!fx){closeDist();return}
   const el=DW.el,top=el.scrollTop,after=key=>{fxUpdate(t,fx);dwDraw(false);if(key==='band'||key==='lsync')renderDistWin()};
@@ -9619,7 +9801,7 @@ bindRoll();bindSlicer();bind();bindExtras();renderAll();layoutBottom();loadSampl
   // tapping outside the inspector closes it on the phone
   document.addEventListener('pointerdown',e=>{
     if(!isPh())return;const i=G('insp');if(!i||i.classList.contains('off'))return;
-    if(i.contains(e.target)||e.target.closest('#bInsp')||e.target.closest('.menu,.dlgwrap,#wtwin,#dswin,#kbwin,#cpwin,#eqwin,#cwin,#fxwin,#cxwin'))return;
+    if(i.contains(e.target)||e.target.closest('#bInsp')||e.target.closest('.menu,.dlgwrap,#wtwin,#dswin,#kbwin,#cpwin,#imwin,#eqwin,#cwin,#fxwin,#cxwin'))return;
     i.classList.add('off');G('bInsp').classList.remove('on');setTimeout(()=>{resizeRoll();renderRoll()},0);
   },true);
   // the split bar is easier to hit when it is bigger; it already uses mousedown, which the bridge feeds
@@ -10101,7 +10283,7 @@ EB.avail=()=>!!(window.loopEngine&&window.loopEngine.available);
 EB.useAll=(()=>{try{return localStorage.getItem('loopstudio.nativeall')!=='0'}catch(e){return true}})();   // desktop app: play every supported track in the native engine
 EB.frozen=new Set();   // while playing: the instrument tracks that were handed to the engine when play started (the rest stays in the page)
 EB.fxDefault=['eq','comp','delay','limiter','filter','reverb','chorus','phaser','trem','dist'];   // what an engine without a list in its hello can run
-EB.fullInfo={inst:['kick','drums','hard','synth','bass','pad','keys','sfx','wt','kickpk','kbs'],fx:['eq','comp','delay','limiter','filter','reverb','chorus','phaser','trem','dist','ott','ladder','hdist','rumble','proq','keyharm','clip'],sc:true,wtfx:true};
+EB.fullInfo={inst:['kick','drums','hard','synth','bass','pad','keys','sfx','wt','kickpk','kbs'],fx:['eq','comp','delay','limiter','filter','reverb','chorus','phaser','trem','dist','ott','ladder','hdist','rumble','proq','keyharm','clip','imager'],sc:true,wtfx:true};
 // will the engine play this track? Before its hello arrives, assume the engine of this version (a track that turns out not to be played there gets its inserts built when it is first played by the page)
 EB.skipPage=t=>{
   try{if(!t.type||t.type==='ls'||t.type==='audio'||t.frz||EB.offline()||!EB.avail()||!EB.useAll)return false;
@@ -10796,8 +10978,8 @@ function devFxCard(t,fx){
   const mv=d=>{const i=t.fx.indexOf(fx),j=i+d;if(j<0||j>=t.fx.length)return;pushUndo();t.fx.splice(i,1);t.fx.splice(j,0,fx);rebuildFx(t);fxChanged(t);changed()};
   l.onclick=()=>mv(-1);r.onclick=()=>mv(1);x.onclick=()=>removeInsert(t,fx);
   c.querySelector('b').onclick=()=>{if(DEV.col.has(fx.id))DEV.col.delete(fx.id);else DEV.col.add(fx.id);renderDevices()};
-  if(fx.type==='proq'||fx.type==='comp'||fx.type==='hdist'||fx.type==='clip'){
-    if(fx.type!=='hdist'){const cv=document.createElement('canvas');cv.width=216;cv.height=44;cv.className='eqmini';cv.onclick=()=>openFx(t,fx);b.appendChild(cv);(fx.type==='proq'?eqMiniDraw:fx.type==='clip'?clipMiniDraw:compMiniDraw)(cv,fx)}
+  if(fx.type==='proq'||fx.type==='comp'||fx.type==='hdist'||fx.type==='clip'||fx.type==='imager'){
+    if(fx.type!=='hdist'){const cv=document.createElement('canvas');cv.width=216;cv.height=44;cv.className='eqmini';cv.onclick=()=>openFx(t,fx);b.appendChild(cv);(fx.type==='proq'?eqMiniDraw:fx.type==='clip'?clipMiniDraw:fx.type==='imager'?imMiniDraw:compMiniDraw)(cv,fx)}
     const br=document.createElement('div');br.className='btnrow';br.innerHTML='<button class="mini">Open editor…</button>';br.firstChild.onclick=()=>openFx(t,fx);b.appendChild(br);
   }else{
     const body=fxParamsBody(t,fx);body.addEventListener('change',()=>{refreshInserts(t)});b.appendChild(body);
@@ -10946,7 +11128,7 @@ try{const o=JSON.parse(localStorage.getItem('loopstudio.lib')||'{}');LIB.open=!!
 const libSave=()=>{try{localStorage.setItem('loopstudio.lib',JSON.stringify({open:LIB.open,tab:LIB.tab,op:LIB.op}));localStorage.setItem('loopstudio.libsmp',JSON.stringify(LIB.my))}catch(e){}};
 const LIB_INST=[['Instruments',['ls','wt','acid','synth','bass','pad','keys','drums','kick','kb','hard']],['Tools',['sfx','slicer','audio']]];
 const LIB_IINFO={ls:'3 wavetable oscillators, 2 filters, FX rack. The same sound as Cosmix.vst3',wt:'Serum-style wavetable synth with FX',acid:'303-style acid bass',synth:'Simple lead synth',bass:'Simple bass',pad:'Soft pad',keys:'Electric keys',drums:'Drum kit with patterns',kick:'Kick designer with distortion',kb:'Layered kick builder with tuned kick samples',hard:'Hard dance lead synth',sfx:'Risers and impacts',slicer:'Cut a sample into slices and play them',audio:'Place or record audio'};
-const LIB_FX=[['Dynamics',['comp','limiter','ott','clip']],['EQ and filter',['eq','proq','filter','ladder']],['Distortion',['dist','hdist','crush','rumble']],['Modulation and time',['chorus','phaser','trem','delay','reverb']],['Pitch and harmony',['keyharm','tune']]];
+const LIB_FX=[['Dynamics',['comp','limiter','ott','clip']],['EQ and filter',['eq','proq','filter','ladder']],['Distortion',['dist','hdist','crush','rumble']],['Modulation and time',['chorus','phaser','trem','delay','reverb']],['Pitch and harmony',['keyharm','tune']],['Stereo',['imager']]];
 const LIB_FINFO={eq:'Simple 4-band EQ',proq:'Pro-Q style EQ with spectrum',comp:'Pro-C style compressor with sidechain',delay:'Tempo-sync echo',limiter:'Brick-wall limiter',filter:'Low, high and band pass',reverb:'Room and hall reverb',chorus:'Wide chorus',phaser:'Phaser',trem:'Tremolo',dist:'Distortion',clip:'Hard clipper',crush:'Bitcrusher',hdist:'Harmonic distortion for a chosen band',ladder:'Moog ladder filter',rumble:'Rumble bass from a kick',keyharm:'Key-aware harmonic sweetener',ott:'Three-band upward and downward compressor',tune:'Pitch correction'};
 const LIB_COL={ls:'#b6ff2c',wt:'#29e0ff',acid:'#ff9a2c',kick:'#ff3df0',kb:'#ff3df0',hard:'#9a6bff'};
 const libMatch=(...a)=>!LIB.q||a.join(' ').toLowerCase().includes(LIB.q.toLowerCase());
@@ -11239,6 +11421,7 @@ const I18N=(()=>{
   Object.assign(DICT,{"Snap step for moving, resizing and stretching regions. Hold Shift while dragging for no snap": "Крок прив'язки для переміщення, зміни довжини та розтягування регіонів. Утримуйте Shift під час перетягування, щоб вимкнути прив'язку", "½ bar": "½ такту", "½ beat": "½ біта", "¼ beat": "¼ біта", "⅛ beat": "⅛ біта", "½ Beat": "½ біта", "¼ Beat": "¼ біта", "⅛ Beat": "⅛ біта", "¾ Beat": "¾ біта", "{n} Bar": ["{n} такт", "{n} такти", "{n} тактів"], "{n} Bars": ["{n} такт", "{n} такти", "{n} тактів"], "{n} Beat": ["{n} біт", "{n} біти", "{n} бітів"], "{n} Beats": ["{n} біт", "{n} біти", "{n} бітів"], "{n} ms": "{n} мс", "{n} s": "{n} с", "Split Here": "Розрізати тут", "Split at Playhead": "Розрізати на курсорі", "Split Every Bar": "Розрізати по тактах", "Split Every 2 Beats": "Розрізати кожні 2 біти", "Split Every Beat": "Розрізати по бітах", "Split Every ½ Beat": "Розрізати кожні ½ біта", "Glue with Next Region": "З'єднати з наступним регіоном", "Copy": "Копіювати", "Paste at Playhead": "Вставити на курсор", "Alt-drag": "Alt + перетягнути", "Mute Region": "Вимкнути регіон", "✓ Mute Region": "✓ Вимкнути регіон", "Move to Playhead": "Перемістити на курсор", "Loop Region": "Зациклити регіон", "✓ Loop Region": "✓ Зациклити регіон", "Loop Length: {s}": "Довжина циклу: {s}", "Time Stretch": "Розтягування в часі", "Off (original speed)": "Вимк. (оригінальна швидкість)", "✓ Off (original speed)": "✓ Вимк. (оригінальна швидкість)", "Follow Tempo (keep pitch)": "За темпом (висота зберігається)", "✓ Follow Tempo (keep pitch)": "✓ За темпом (висота зберігається)", "✓ Speed (pitch follows)": "✓ Швидкість (висота змінюється)", "Match Project Tempo (detect BPM)": "Підігнати до темпу проєкту (визначити BPM)", "Sample BPM × 2": "BPM семпла × 2", "Sample BPM ÷ 2": "BPM семпла ÷ 2", "Fit Sample to": "Підігнати семпл до", "Fit Region to Sample": "Підігнати регіон під семпл", "Tip: Alt-drag the right edge of the region": "Порада: Alt + перетягніть правий край регіону", "Reset Pitch": "Скинути висоту", "+1 Semitone": "+1 півтон", "−1 Semitone": "−1 півтон", "+12 (Octave Up)": "+12 (октава вгору)", "−12 (Octave Down)": "−12 (октава вниз)", "Normalize": "Нормалізувати", "Reset to 0 dB": "Скинути до 0 dB", "Fade In": "Наростання", "Fade Out": "Згасання", "✓ Off": "✓ Вимк.", "Reverse": "Реверс", "Open in Piano Roll": "Відкрити в піано-ролі", "Bounce and Freeze": "Бонс і заморожування", "Paste Here": "Вставити сюди", "Import Audio File…": "Імпортувати аудіофайл…", "New Region Here": "Новий регіон тут", "Stretch Tool": "Інструмент розтягування", "Drag a region to the left or right to stretch it to a new length: a sample keeps its pitch, MIDI notes are stretched with it. Also: Alt-drag the right edge with the Pointer": "Тягніть регіон вліво чи вправо, щоб розтягнути його до нової довжини: семпл зберігає висоту, ноти MIDI розтягуються разом із ним. Також: Alt + перетягування правого краю вказівником", "Move and resize regions. Alt-drag copies. Alt-drag the right edge of a region stretches it": "Переміщення та зміна довжини регіонів. Alt + перетягування копіює. Alt + перетягування правого краю регіону розтягує його", "Notes stretched ×{n}": "Ноти розтягнуто ×{n}", "Stretched to {n} BPM. The pitch is kept": "Розтягнуто до {n} BPM. Висота зберігається", "Stretched to {n} BPM. Speed mode: the pitch follows": "Розтягнуто до {n} BPM. Режим швидкості: висота змінюється разом з нею", "Region reversed": "Регіон розгорнуто назад", "Nothing to reverse": "Нічого розгортати", "This region is silent": "Цей регіон мовчить", "Normalized: gain {n} dB": "Нормалізовано: підсилення {n} dB", "Normalized: gain -{n} dB": "Нормалізовано: підсилення −{n} dB", "Normalized: gain {n} dB (limit reached)": "Нормалізовано: підсилення {n} dB (досягнуто межу)", "Normalized: gain -{n} dB (limit reached)": "Нормалізовано: підсилення −{n} dB (досягнуто межу)", "Sample fitted to {n} bar ({n} BPM)": "Семпл підігнано до {n} такту ({n} BPM)", "Sample fitted to {n} bars ({n} BPM)": ["Семпл підігнано до {n} такту ({n} BPM)", "Семпл підігнано до {n} тактів ({n} BPM)", "Семпл підігнано до {n} тактів ({n} BPM)"], "That length is too far from the sample's own length": "Ця довжина надто далека від власної довжини семпла", "Sample tempo {n} BPM. The sample now follows the project tempo": "Темп семпла {n} BPM. Тепер семпл іде за темпом проєкту", "The region is shorter than one step": "Регіон коротший за один крок", "That would make too many pieces": "Вийде забагато частин", "Split into {n} pieces": ["Розрізано на {n} частину", "Розрізано на {n} частини", "Розрізано на {n} частин"], "Audio regions can only be pasted on an audio track": "Аудіорегіони можна вставляти лише на аудіотрек", "MIDI regions cannot be pasted on an audio track": "MIDI-регіони не можна вставляти на аудіотрек", "Pasted": "Вставлено", "Samples in the arranger": "Семпли в аранжуванні", "Right-click a sample (audio region) for the full menu: Split (here, at the playhead, every bar or beat), Cut, Copy, Paste, Duplicate, Time Stretch, Pitch, Gain with Normalize, Fades, Reverse and Bounce. Right-click an empty lane to paste or add a region. The Snap box next to the Pointer sets the step for moving and resizing (from a bar down to ⅛ beat); hold Shift while dragging for no snap. Hold Alt (Option on a Mac) and drag the right edge of a sample to stretch it to a new length: the pitch stays and the tempo of the sample follows. On a phone or tablet choose the Stretch Tool (key 7) and drag the sample. MIDI regions stretch the same way and their notes stretch with them. Double-click a sample to open the Sample Editor: drag the start and end handles (they snap to zero crossings, hold Shift for no snap), zoom with the wheel, normalize or reverse it, or send it to a new Slicer track.": "Клацніть правою кнопкою на семплі (аудіорегіоні), щоб побачити повне меню: Розрізати (тут, на курсорі, по тактах чи бітах), Вирізати, Копіювати, Вставити, Дублювати, Розтягування в часі, Висота, Підсилення з нормалізацією, Наростання/згасання, Реверс і Бонс. Права кнопка на порожній доріжці вставляє або додає регіон. Поле Snap поруч із вказівником задає крок переміщення та зміни довжини (від такту до ⅛ біта); утримуйте Shift під час перетягування, щоб вимкнути прив'язку. Утримуйте Alt (Option на Mac) і тягніть правий край семпла, щоб розтягнути його до нової довжини: висота зберігається, а темп семпла підлаштовується. На телефоні чи планшеті оберіть Інструмент розтягування (клавіша 7) і тягніть семпл. MIDI-регіони розтягуються так само, а їхні ноти розтягуються разом із ними. Двічі клацніть семпл, щоб відкрити Sample Editor: тягніть початок і кінець (вони прилипають до нульових переходів, Shift вимикає прив'язку), масштабуйте колесом, нормалізуйте чи розверніть семпл або відправте його в новий трек Slicer."});
   Object.assign(DICT,{"Peak in": "Пік вх.", "Peak out": "Пік вих.", "Clipped by": "Зрізано на", "ceiling": "стеля", "in (dB)": "вхід (дБ)", "out": "вихід", "Preview: a sine at −6 dB through the clipper. Grey is the same wave without clipping": "Приклад: синусоїда −6 dB через кліпер. Сірим показано ту саму хвилю без кліпінгу", "Play the track to see its level here.": "Увімкніть відтворення, щоб побачити тут рівень доріжки.", "This track plays in the native engine, so the live level is not shown. The curves are the same.": "Ця доріжка грає в нативному двигуні, тому живий рівень не показано. Криві ті самі.", "Level display. Drag the line to set the ceiling": "Індикація рівня. Потягніть лінію, щоб задати стелю", "Transfer curve in dB. Drag the handle to set drive and ceiling": "Крива передачі в дБ. Потягніть ручку, щоб задати драйв і стелю", "Transfer curve": "Крива передачі", "Clipping": "Кліпінг", "Symmetry": "Симетрія", "DC filter": "DC-фільтр", "Oversampling": "Оверсемплінг", "Classic (old)": "Класичний (старий)", "Hard (knee)": "Жорсткий (з коліном)", "Soft (tanh)": "М'який (tanh)", "Cubic": "Кубічний", "Classic": "Класичний", "Open the clipper": "Відкрити кліпер", "On": "Увімк.", "Peak shave (clean)": "Зрізання піків (чисто)", "Loud master clip": "Гучний мастер-кліп", "Kick clip": "Кліп кіка", "Warm soft clip": "Теплий м'який кліп", "Smooth cubic": "Плавний кубічний", "Asymmetric tube-ish": "Асиметричний, як лампа", "Crush it": "Розчавити", "Classic (the old Clipper)": "Класичний (старий Clipper)"});
   Object.assign(DICT,{"On (stretch to the tempo)": "Увімк. (розтяг під темп)", "Original tempo": "Оригінальний темп"});
+  Object.assign(DICT,{"Imager": "Імеджер", "Width by band": "Ширина по смугах", "Vectorscope": "Вектороскоп", "Crossovers": "Кросовери", "Stereoize · Output": "Stereoize · Вихід", "Stereoize": "Stereoize", "Low width": "Ширина низу", "Low-mid width": "Ширина низ-сер.", "High-mid width": "Ширина сер-верх", "High width": "Ширина верху", "Low": "Низ", "Low-mid": "Низ-середина", "High-mid": "Середина-верх", "Crossover 1": "Кросовер 1", "Crossover 2": "Кросовер 2", "Crossover 3": "Кросовер 3", "Low | low-mid": "Низ | низ-сер.", "Low-mid | high-mid": "Низ-сер. | сер-верх", "High-mid | high": "Сер-верх | верх", "Width of the four bands. Drag a band up or down, drag the lines to move the crossovers": "Ширина чотирьох смуг. Тягніть смугу вгору чи вниз, лінії задають кросовери", "Vectorscope and correlation": "Вектороскоп і кореляція", "Drag a band up (wider) or down (narrower, bottom = mono). Drag the lines for the crossovers. Double-click a band to reset it.": "Тягніть смугу вгору (ширше) або вниз (вужче, внизу — моно). Лінії задають кросовери. Подвійний клац скидає смугу.", "Play the track to see its stereo image here.": "Увімкніть відтворення, щоб побачити тут стереокартину.", "This track plays in the native engine, so the live scope is not shown. The sound is the same.": "Ця доріжка грає в нативному двигуні, тому живий скоп не показано. Звук той самий.", "Correlation": "Кореляція", "Side vs mid": "Бокове до центру", "mono": "моно", "Open the imager": "Відкрити імеджер", "Mono bass, wide highs": "Моно-бас, широкі верхи", "Hard dance: tight low end, open top": "Hard dance: щільний низ, відкритий верх", "Wider everything (+40 %)": "Ширше все (+40 %)", "Narrow mids, wide highs": "Вузька середина, широкі верхи", "Stereoize a mono source": "Stereoize для моно-джерела", "Mono (all bands −100 %)": "Моно (усі смуги −100 %)"});
   let lang='en',obs=null,bulk=false;
   const cache=new Map(),nodeRec=new WeakMap(),attrRec=new WeakMap(),htmlRec=new WeakMap(),pats=[];
   for(const k in DICT){if(k.indexOf('{s}')<0)continue;
