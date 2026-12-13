@@ -34,6 +34,8 @@ inline FxSpec fxFromJson (const Json& fv, std::vector<std::string>& unsupported)
         for (const auto& kv : po->o)
         {
             if (kv.first == "custom" && f.type == FxType::KeyHarm) { if (kv.second.isArr()) { int nc = 0; for (const auto& e : kv.second.a) if (nc < 12) f.v[(size_t) 8 + nc++] = (float) e.num(); f.v[7] = (float) nc; } continue; }   // the user's own scale
+            if (f.type == FxType::KeyHarm && kv.first == "mode") { static const char* km[] = { "Key & notes", "Follow track", "Listen" }; for (int i = 0; i < 3; ++i) if (kv.second.isStr() && kv.second.s == km[i]) f.v[20] = (float) i; continue; }   // what picks the notes: 1 = the notes another track plays
+            if (f.type == FxType::KeyHarm && kv.first == "src") { f.v[21] = kv.second.isStr() ? (float) std::atoi (kv.second.s.c_str()) : (float) kv.second.num(); continue; }   // the id of that track
             if (kv.first == "sidechain") { f.keyTrack = kv.second.isStr() ? std::atoi (kv.second.s.c_str()) : (int) kv.second.num(); continue; }   // id of the track that keys a compressor
             if (kv.second.isStr()) f.setStr (kv.first, kv.second.s);
             else if (kv.second.isBool() || kv.second.isNum()) f.setNum (kv.first, kv.second.num());

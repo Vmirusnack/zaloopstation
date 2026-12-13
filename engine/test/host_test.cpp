@@ -82,6 +82,26 @@ int main()
         h.handle ("{\"cmd\":\"probe\",\"kind\":1,\"id\":10,\"fx\":7}");
         CHECK (h.stateLine().find ("\"probe\"") == std::string::npos, "watching an insert that is not there is harmless");
     }
+    // 3c. Key Harmonizer "Follow track": the notes another track plays pick the notes the sound is moved onto
+    {
+        auto run = [&] (const std::string& khp, const std::string& srcNotes = "[[55,0,8,0.9]]")
+        {
+            std::string pj = "{\"cmd\":\"project\",\"project\":{\"bpm\":140,\"master\":0.9,\"loop\":{\"on\":true,\"start\":0,\"end\":8},\"tracks\":["
+                "{\"id\":5,\"name\":\"src\",\"gain\":1,\"pan\":0,\"mute\":true,\"solo\":false,\"inst\":{\"type\":\"hard\",\"p\":{}},\"clips\":[{\"start\":0,\"len\":8,\"notes\":" + srcNotes + "}],\"fx\":[],\"sends\":{}},"
+                "{\"id\":6,\"name\":\"fol\",\"gain\":0.5,\"pan\":0,\"mute\":false,\"solo\":false,\"inst\":{\"type\":\"hard\",\"p\":{\"uni\":3,\"det\":10,\"wave\":\"saw\"}},\"clips\":[{\"start\":0,\"len\":8,\"notes\":[[41,0,8,0.9],[48,0,8,0.9]]}],"
+                "\"fx\":[{\"type\":\"keyharm\",\"on\":true,\"p\":{" + khp + "}}],\"sends\":{}}],\"buses\":[],\"masterFx\":[]}}";
+            le::Host h; h.renderer.prepare (48000, 512); h.handle (pj); h.handle ("{\"cmd\":\"play\",\"delayMs\":0}");
+            std::vector<float> L, R; render (h, 200, 256, L, R); return L;
+        };
+        const auto follow = run ("\"mode\":\"Follow track\",\"src\":5,\"key\":\"C\",\"scale\":\"Major\"");
+        const auto fixedG = run ("\"key\":\"G\",\"scale\":\"Custom\",\"custom\":[0]");
+        const auto keyed = run ("\"key\":\"C\",\"scale\":\"Major\"");
+        double dFix = 0, dKey = 0; for (size_t i = 20000; i < follow.size(); ++i) { dFix = std::max (dFix, (double) std::fabs (follow[i] - fixedG[i])); dKey = std::max (dKey, (double) std::fabs (follow[i] - keyed[i])); }
+        { const auto brief = run ("\"mode\":\"Follow track\",\"src\":5,\"key\":\"C\",\"scale\":\"Major\"", "[[55,0,0.5,0.9]]"); double d = 0; for (size_t i = 20000; i < brief.size(); ++i) d = std::max (d, (double) std::fabs (brief[i] - fixedG[i])); CHECK (d < 1e-6, "key harmonizer follow: when the source falls silent the last notes stay"); }
+        CHECK (rms (follow, 20000, 40000) > 0.005, "key harmonizer follow: audible");
+         CHECK (dFix < 1e-6, "key harmonizer follow: the notes of the source track (G) give the same sound as a scale of just G");
+        CHECK (dKey > 1e-3, "key harmonizer follow: it is not the same as the key and scale it would use without it");
+    }
     // 4. several worker threads give exactly the same samples
     {
         std::vector<float> A, Ar, B, Br;

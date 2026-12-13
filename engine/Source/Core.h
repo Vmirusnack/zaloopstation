@@ -326,6 +326,24 @@ public:
                 }
             std::stable_sort (ev.begin(), ev.end(), [] (const Ev& a, const Ev& b) { return a.sample != b.sample ? a.sample < b.sample : (a.on < b.on); });   // note-off before note-on
         }
+        // Key Harmonizer "Follow track": the notes of the tracks that are followed
+        {
+            pl->followIdx.assign ((size_t) nt, -1); pl->spans.clear();
+            std::vector<int> want;
+            for (int i = 0; i < nt; ++i) for (const auto& f : pl->proj.tracks[(size_t) i].fx) if (f.type == FxType::KeyHarm && f.v[20] > 0.5f && f.v[20] < 1.5f) want.push_back ((int) f.v[21]);
+            for (int i = 0; i < nt; ++i)
+            {
+                const auto& t = pl->proj.tracks[(size_t) i];
+                if (std::find (want.begin(), want.end(), t.id) == want.end()) continue;
+                pl->followIdx[(size_t) i] = (int) pl->spans.size(); pl->spans.emplace_back();
+                auto& sp = pl->spans.back();
+                for (const auto& c : t.clips) for (const auto& n : c.notes)
+                {
+                    if (n.start < 0 || n.start >= c.len) continue;
+                    sp.push_back ({ c.start + n.start, c.start + std::min (n.start + std::max (0.001, n.len), c.len), ((n.pitch % 12) + 12) % 12 });
+                }
+            }
+        }
         // plug-in delay compensation: every track is delayed so that all of them come out as late as the slowest one (inserts such as the Key Harmonizer add latency)
         {
             const int maxPdc = (int) (sr * 0.25); int mx = std::min (maxPdc, (int) std::lround (std::max (0.0, pl->proj.pdc) * sr)); for (int l : pl->pdc) mx = std::max (mx, l);
@@ -488,6 +506,9 @@ private:
         std::vector<FxChain> tfx, bfx; FxChain mfx; std::vector<std::shared_ptr<Inst>> inst; std::vector<BusRt*> brt; std::vector<std::vector<std::pair<int, float>>> sends;
         // external sidechain: for every insert of a track / bus / master, the index of the track that keys it (-1 = none), the order tracks must be rendered in, which tracks buses listen to
         std::vector<std::vector<int>> tkey, bkey; std::vector<int> mkey; std::vector<int> pdc; std::vector<int> level; int maxLevel = 0; std::vector<char> keep;
+        // Key Harmonizer "Follow track": for the tracks that others follow, their notes as [on, off, pitch class] in beats, and where each track is in the list (-1 = not followed)
+        struct Span { double on, off; int pc; };
+        std::vector<std::vector<Span>> spans; std::vector<int> followIdx;
     };
     using FxMap = std::unordered_map<int64_t, std::pair<FxType, std::shared_ptr<Fx>>>;
     using InstMap = std::unordered_map<int, std::pair<InstType, std::shared_ptr<Inst>>>;
@@ -513,6 +534,18 @@ private:
     static void allOffAll (const Plan& P) { for (size_t i = 0; i < P.rt.size(); ++i) trkAllOff (P, i); }
     static void trkRender (const Plan& P, size_t i, float* l, float* r, int n) { if (P.inst[i]) P.inst[i]->render (l, r, n, P.proj.tracks[i].inst); else P.rt[i]->synth->render (l, r, n, P.proj.tracks[i].synth); }
     // runs the inserts; keys (optional) holds, per insert, the track that keys it. Tracks are read from the segment buffers, buses and master from the kept block copy.
+    // the pitch classes (bit 0 = C) that the track with this id sounds at this beat; 0 = none (or the track is not followed)
+    static int followMask (const Plan& P, int srcId, double beat)
+    {
+        for (size_t j = 0; j < P.proj.tracks.size(); ++j)
+            if (P.proj.tracks[j].id == srcId)
+            {
+                const int si = j < P.followIdx.size() ? P.followIdx[j] : -1; if (si < 0) return 0;
+                int m = 0; for (const auto& s : P.spans[(size_t) si]) if (s.on <= beat + 1e-6 && beat < s.off - 1e-6) m |= 1 << s.pc;
+                return m;
+            }
+        return 0;
+    }
     static void runChain (const FxChain& c, const std::vector<FxSpec>& specs, float* l, float* r, int n, const Plan* P = nullptr, const std::vector<int>* keys = nullptr, bool block = false, const std::vector<AutoLane>* lanes = nullptr, double beat = 0.0)
     {
         for (size_t k = 0; k < c.size() && k < specs.size(); ++k)
@@ -520,6 +553,12 @@ private:
             if (! c[k] || ! specs[k].on) continue;
             const FxSpec* sp = &specs[k]; FxSpec au;
             if (lanes != nullptr) for (const auto& ln : *lanes) if (ln.kind == 2 && ln.fx == (int) k && ! ln.pts.empty()) { if (sp != &au) { au = specs[k]; sp = &au; } au.v[(size_t) ln.param] = laneAt (ln, beat); }
+            if (P != nullptr && ! block && specs[k].type == FxType::KeyHarm && specs[k].v[20] > 0.5f && specs[k].v[20] < 1.5f)
+            {   // Follow track: the notes of the source track in the middle of the frame being analysed (half a frame ago)
+                if (sp != &au) { au = specs[k]; sp = &au; }
+                const double back = (specs[k].v[6] > 1500 ? 1024.0 : 512.0) / std::max (1.0, P->spb);
+                au.v[22] = (float) followMask (*P, (int) specs[k].v[21], std::max (0.0, beat - back));
+            }
             const int kj = (P != nullptr && keys != nullptr && k < keys->size()) ? (*keys)[k] : -1;
             if (kj >= 0) { const TrackRt& kt = *P->rt[(size_t) kj]; c[k]->processKey (l, r, block ? kt.kl.data() : kt.sl.data(), block ? kt.kr.data() : kt.sr_.data(), n, *sp); }
             else c[k]->process (l, r, n, *sp);

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.22 (2026-12-13)
+
+### Key Harmonizer "Follow track" runs in the native engine
+- **A Key Harmonizer that follows another track no longer keeps its track in the page.** The engine knows the notes of every MIDI track, so it works out which notes the followed track sounds, half an analysis frame ago, and moves the sound onto them. When the followed track is silent the last notes stay, as in the page. Checked in the engine tests: the result is sample for sample the same as a scale made of just those notes.
+- The followed track and the follower are in the engine together (like a sidechain pair). **Listen** mode, and a Key Harmonizer on a bus or the master that follows a track, are still played by the page, and the sound report says so.
+- This is what kept a whole chain of tracks in the page when one of them followed another: tracks that duck from the kick had to stay with the kick, so a Mac report showed 3 of 9 tracks in the engine.
+
 ## 1.2.21 (2026-12-12)
 
 ### The sound report says why a track stays in the page; Kick Builder sends no longer freeze the page

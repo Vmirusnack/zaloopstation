@@ -928,6 +928,13 @@ private:
                                                                { 0, 2, 3, 5, 7, 9, 10 }, { 0, 3, 5, 6, 7, 10 }, { 0, 2, 4, 6, 8, 10 }, { 0, 7 }, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 } };
         const int key = (int) jsRound (p.v[0]), sc = (int) jsRound (p.v[1]); int cu[12]; int nc = std::max (0, std::min (12, (int) p.v[7])); for (int i = 0; i < nc; ++i) cu[i] = (int) p.v[(size_t) 8 + i];
         const bool cust = sc >= (int) scales.size();
+        const bool follow = p.v[20] > 0.5f && p.v[20] < 1.5f;   // "Follow track": the notes the source track plays decide, the runner passes them in v[22] (a bit per note, C = 1)
+        if (follow)
+        {
+            const int fm = (int) p.v[22]; if (fm != 0) fmask = fm;   // nothing sounds: the last notes stay
+            if (fmask != 0) { for (int i = 0; i < 12; ++i) mask[(size_t) i] = ((fmask >> i) & 1) != 0; wasFollow = true; str = p.v[2]; cut = p.v[3]; mix = p.v[4]; gOut = std::pow (10.0, p.v[5] / 20.0); return; }
+        }
+        if (wasFollow) { lastSig = -1; wasFollow = false; }
         int sig = key * 1000 + sc; for (int i = 0; i < nc && cust; ++i) sig = sig * 31 + cu[i] + 1;
         if (sig != lastSig)
         {
@@ -1010,7 +1017,7 @@ private:
         std::copy (c.acc.begin() + H, c.acc.end(), c.acc.begin()); std::fill (c.acc.begin() + (N - H), c.acc.end(), 0.0);
         std::copy (c.inF.begin() + H, c.inF.end(), c.inF.begin());
     }
-    bool ready = false; int N = 1024, H = 256, N2 = 512, lat = 768, lastSig = -1, k0 = -1, s0 = -1; bool mask[12] {}; double str = 1, cut = 150, mix = 1, gOut = 1;
+    bool ready = false; int N = 1024, H = 256, N2 = 512, lat = 768, lastSig = -1, k0 = -1, s0 = -1; bool mask[12] {}; int fmask = 0; bool wasFollow = false; double str = 1, cut = 150, mix = 1, gOut = 1;
     std::vector<double> win, cs, sn, fr, fi, mag, fq, ph, rat, sM, sF, sT; std::vector<int> rev, pk; Ch ch[2];
 };
 
