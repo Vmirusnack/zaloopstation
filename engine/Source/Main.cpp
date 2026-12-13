@@ -16,6 +16,7 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include "Core.h"
 #include "Host.h"
+#include "PluginHost.h"
 
 namespace
 {
@@ -44,10 +45,11 @@ le::Project projectFromJson (const juce::var& v)
     return p;
 }
 
-juce::var instNamesVar() { juce::Array<juce::var> a; for (const auto& n : le::instSupported()) a.add (juce::String (n)); return a; }
+juce::var instNamesVar() { juce::Array<juce::var> a; for (const auto& n : le::instSupported()) a.add (juce::String (n)); a.add ("vsti"); return a; }   // vsti: a VST3 instrument of another maker
 juce::var fxNamesVar()
 {
     juce::Array<juce::var> list; for (const auto& n : le::fxSupported()) list.add (juce::String (n));
+    list.add ("vst");   // a VST3 effect of another maker
     return list;
 }
 
@@ -91,6 +93,8 @@ public:
         if (err.isNotEmpty()) std::fprintf (stderr, "audio device: %s\n", err.toRawUTF8());
         auto s = dm.getAudioDeviceSetup(); s.bufferSize = buffer; dm.setAudioDeviceSetup (s, true);
         dm.addAudioCallback (this);
+        plugins = std::make_unique<lej::PluginManager> ([this] (const juce::var& v) { pushToPage (v); });   // VST3 plug-ins of other makers (created on this, the message thread)
+        le::pluginHost() = plugins.get();
         server = std::make_unique<Server> (*this, port);
         server->startThread();
         std::printf ("LoopEngine %s listening on 127.0.0.1:%d (%d render threads + audio thread)\n", kVersion, port, renderer.threads()); std::fflush (stdout);
@@ -101,6 +105,7 @@ public:
         if (server) { server->stopServer(); server.reset(); }
         dm.removeAudioCallback (this);
         dm.closeAudioDevice();
+        le::pluginHost() = nullptr; plugins.reset();
     }
 
     // ---- audio ----
@@ -127,6 +132,11 @@ public:
         { const juce::ScopedLock sl (projLock); lastProject = p; haveProject = true; }
         renderer.setProject (std::move (p));
     }
+
+    // messages for the page that do not come as an answer (plug-in list, plug-in state): the server thread sends them
+    void pushToPage (const juce::var& v) { const juce::ScopedLock sl (outLock); if (outbox.size() > 400) outbox.erase (outbox.begin()); outbox.push_back (v); }
+    std::vector<juce::var> takeOutbox() { std::vector<juce::var> o; const juce::ScopedLock sl (outLock); o.swap (outbox); return o; }
+    std::unique_ptr<lej::PluginManager> plugins;
 
     le::Renderer renderer;
     juce::AudioDeviceManager dm;
@@ -162,7 +172,7 @@ private:
             {
                 auto* d = app.dm.getCurrentAudioDevice();
                 send (obj ({ { "t", "hello" }, { "engine", "LoopEngine" }, { "version", kVersion },
-                             { "device", d ? d->getName() : juce::String() }, { "threads", app.renderer.threads() }, { "fx", fxNamesVar() }, { "inst", instNamesVar() }, { "sc", true }, { "wtfx", true }, { "sampleRate", d ? d->getCurrentSampleRate() : 0.0 },
+                             { "device", d ? d->getName() : juce::String() }, { "threads", app.renderer.threads() }, { "fx", fxNamesVar() }, { "inst", instNamesVar() }, { "sc", true }, { "wtfx", true }, { "vst", true }, { "sampleRate", d ? d->getCurrentSampleRate() : 0.0 },
                              { "buffer", d ? d->getCurrentBufferSizeSamples() : 0 }, { "latencyMs", d ? 1000.0 * d->getOutputLatencyInSamples() / std::max (1.0, d->getCurrentSampleRate()) : 0.0 } }));
             }
             else if (cmd == "project")
@@ -222,6 +232,8 @@ private:
             else if (cmd == "panic") r.panic();
             else if (cmd == "seek") r.seekBeats ((double) m.getProperty ("beats", 0.0));
             else if (cmd == "note") r.liveNote ((int) m.getProperty ("track", 0), (int) m.getProperty ("pitch", 60), (float) (double) m.getProperty ("vel", 0.8), (bool) m.getProperty ("on", true));
+            else if (cmd == "plugscan") { if (app.plugins) app.plugins->scan(); }
+            else if (cmd == "plugeditor") { if (app.plugins) app.plugins->openEditor (m.getProperty ("key", "").toString().toStdString()); }
             else if (cmd == "probe") r.setProbe ((int) m.getProperty ("kind", 0), (int) m.getProperty ("id", 0), (int) m.getProperty ("fx", 0));
             else if (cmd == "devices")
             {
@@ -257,6 +269,7 @@ private:
                         if (v.isObject()) handle (v);
                     }
                 }
+                for (const auto& v : app.takeOutbox()) send (v);
                 const auto now = juce::Time::getMillisecondCounter();
                 if (now - lastState >= 33)
                 {
@@ -279,7 +292,8 @@ private:
     };
 
     std::unique_ptr<Server> server;
-    juce::CriticalSection projLock;
+    juce::CriticalSection projLock, outLock;
+    std::vector<juce::var> outbox;
     le::Project lastProject; bool haveProject = false;
     std::vector<float> scratch;
 };

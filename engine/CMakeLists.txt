@@ -21,10 +21,13 @@ target_sources(LoopEngine PRIVATE Source/Main.cpp)
 target_compile_definitions(LoopEngine PRIVATE
   JUCE_WEB_BROWSER=0
   JUCE_USE_CURL=0
-  JUCE_MODAL_LOOPS_PERMITTED=0)
+  JUCE_MODAL_LOOPS_PERMITTED=0
+  JUCE_PLUGINHOST_VST3=1)
 
 target_link_libraries(LoopEngine PRIVATE
   juce::juce_audio_devices
+  juce::juce_audio_processors
+  juce::juce_gui_basics
   juce::juce_audio_basics
   juce::juce_events
   juce::juce_core

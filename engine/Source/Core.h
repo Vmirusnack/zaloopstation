@@ -5,6 +5,7 @@
 #include "../../synth/Source/Dsp.h"
 #include "Fx.h"
 #include "Inst.h"
+#include "Plug.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -308,7 +309,9 @@ public:
             if (t.inst.type != InstType::None)
             {
                 std::shared_ptr<Inst> in; auto it = instPool.find (t.id);
-                if (it != instPool.end() && it->second.first == t.inst.type) in = it->second.second; else { in = makeInst (t.inst.type, sr); in->warm (pl->proj.tracks[(size_t) i].inst); }
+                if (t.inst.type == InstType::Plugin)   // a plug-in instrument: the platform layer keeps its instance
+                { if (auto* ph = pluginHost(); ph != nullptr && ! t.inst.plug.empty()) in = ph->instrument (t.inst.plug, "i" + std::to_string (t.id), t.inst.plugState, sr, blockMax); if (! in) in = std::make_shared<SilentInst>(); }
+                else if (it != instPool.end() && it->second.first == t.inst.type) in = it->second.second; else { in = makeInst (t.inst.type, sr); in->warm (pl->proj.tracks[(size_t) i].inst); }
                 nextInst[t.id] = { t.inst.type, in }; pl->inst[(size_t) i] = in;
             }
             for (const auto& sd : t.sends)
@@ -521,7 +524,12 @@ private:
             const int64_t key = ((int64_t) kind << 56) ^ ((int64_t) id << 16) ^ (int64_t) i;
             std::shared_ptr<Fx> f;
             auto it = fxPool.find (key);
-            if (it != fxPool.end() && it->second.first == specs[i].type) f = it->second.second; else f = makeFx (specs[i].type, sr, &specs[i]);
+            if (specs[i].type == FxType::Plugin)   // a plug-in from another maker: the platform layer keeps the instance of this slot and hands it out again
+            {
+                if (auto* ph = pluginHost(); ph != nullptr && ! specs[i].plug.empty())
+                    f = ph->effect (specs[i].plug, ! specs[i].plugKey.empty() ? "f" + specs[i].plugKey : "f" + std::to_string (kind) + "_" + std::to_string (id) + "_" + std::to_string (i), specs[i].plugState, sr, blockMax);
+            }
+            else if (it != fxPool.end() && it->second.first == specs[i].type) f = it->second.second; else f = makeFx (specs[i].type, sr, &specs[i]);
             if (f) next[key] = { specs[i].type, f };
             out.push_back (f);
         }

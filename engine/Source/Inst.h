@@ -7,7 +7,7 @@
 
 namespace le
 {
-enum class InstType { None, Kick, Drums, Hard, Synth, Bass, Pad, Keys, Sfx, Wt, KickPk, Kb };
+enum class InstType { None, Kick, Drums, Hard, Synth, Bass, Pad, Keys, Sfx, Wt, KickPk, Kb, Plugin };
 
 inline const std::vector<PDef>& instDefs (InstType t)
 {
@@ -28,7 +28,7 @@ inline const std::vector<PDef>& instDefs (InstType t)
 inline InstType instTypeFromName (const std::string& n)
 {
     return n == "kick" ? InstType::Kick : n == "drums" ? InstType::Drums : n == "hard" ? InstType::Hard
-         : n == "synth" ? InstType::Synth : n == "bass" ? InstType::Bass : n == "pad" ? InstType::Pad : n == "keys" ? InstType::Keys : n == "sfx" ? InstType::Sfx : n == "wt" ? InstType::Wt : n == "kickpk" ? InstType::KickPk : n == "kbs" ? InstType::Kb : InstType::None;
+         : n == "synth" ? InstType::Synth : n == "bass" ? InstType::Bass : n == "pad" ? InstType::Pad : n == "keys" ? InstType::Keys : n == "sfx" ? InstType::Sfx : n == "wt" ? InstType::Wt : n == "kickpk" ? InstType::KickPk : n == "kbs" ? InstType::Kb : n == "vsti" ? InstType::Plugin : InstType::None;
 }
 
 inline const std::vector<std::string>& instSupported() { static const std::vector<std::string> n { "kick", "drums", "hard", "synth", "bass", "pad", "keys", "sfx", "wt", "kickpk", "kbs" }; return n; }
@@ -131,6 +131,7 @@ struct InstSpec
 {
     InstType type = InstType::None;
     std::array<float, 32> v {};
+    std::string plug, plugState;                     // a plug-in instrument (type "vsti"): its identifier from the scan and the state the page keeps (base64)
     std::shared_ptr<const WtCfg> wt;                 // Wavetable synth: the whole patch (parsed once when the project arrives)
     std::shared_ptr<const WtTable> tab[2];           // Wavetable synth: the two oscillator tables
     std::shared_ptr<const Sample> smp;               // sample-pack kick: the sample v[0] names (attached by the renderer)
@@ -139,6 +140,7 @@ struct InstSpec
     bool setNum (const std::string& key, double x) { const auto& d = instDefs (type); for (size_t i = 0; i < d.size(); ++i) if (key == d[i].k) { v[i] = (float) x; return true; } return false; }
     bool setStr (const std::string& key, const std::string& s)
     {
+        if (type == InstType::Plugin) { if (key == "plug") { plug = s; return true; } if (key == "state") { plugState = s; return true; } return false; }
         float x = 0;
         if (key == "mode") x = s == "hard" ? 1.0f : s == "fold" ? 2.0f : 0.0f;
         else if (key == "wave") x = s == "square" ? 1.0f : s == "triangle" ? 2.0f : s == "sine" ? 3.0f : 0.0f;

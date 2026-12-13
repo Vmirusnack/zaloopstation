@@ -17,7 +17,7 @@ namespace le
 {
 constexpr double kPiD = 3.14159265358979323846;
 
-enum class FxType { None, Eq, Comp, Delay, Limiter, Filter, Reverb, Chorus, Phaser, Trem, Dist, Ott, Ladder, HarmDist, Rumble, ProEq, KeyHarm, Clip, Imager };
+enum class FxType { None, Eq, Comp, Delay, Limiter, Filter, Reverb, Chorus, Phaser, Trem, Dist, Ott, Ladder, HarmDist, Rumble, ProEq, KeyHarm, Clip, Imager, Plugin };
 
 struct PDef { const char* k; float def; };
 
@@ -54,7 +54,7 @@ inline const std::vector<PDef>& fxDefs (FxType t)
 inline FxType fxTypeFromName (const std::string& n)
 {
     static const struct { const char* n; FxType t; } m[] = { { "eq", FxType::Eq }, { "comp", FxType::Comp }, { "delay", FxType::Delay }, { "limiter", FxType::Limiter }, { "filter", FxType::Filter },
-        { "reverb", FxType::Reverb }, { "chorus", FxType::Chorus }, { "phaser", FxType::Phaser }, { "trem", FxType::Trem }, { "dist", FxType::Dist }, { "ott", FxType::Ott }, { "ladder", FxType::Ladder }, { "hdist", FxType::HarmDist }, { "rumble", FxType::Rumble }, { "proq", FxType::ProEq }, { "keyharm", FxType::KeyHarm }, { "clip", FxType::Clip }, { "imager", FxType::Imager } };
+        { "reverb", FxType::Reverb }, { "chorus", FxType::Chorus }, { "phaser", FxType::Phaser }, { "trem", FxType::Trem }, { "dist", FxType::Dist }, { "ott", FxType::Ott }, { "ladder", FxType::Ladder }, { "hdist", FxType::HarmDist }, { "rumble", FxType::Rumble }, { "proq", FxType::ProEq }, { "keyharm", FxType::KeyHarm }, { "clip", FxType::Clip }, { "imager", FxType::Imager }, { "vst", FxType::Plugin } };
     for (auto& e : m) if (n == e.n) return e.t;
     return FxType::None;
 }
@@ -71,6 +71,7 @@ struct FxSpec
     FxType type = FxType::None; bool on = true;
     int keyTrack = 0;                 // external sidechain: id of the track whose signal the compressor listens to (0 = its own input)
     std::array<float, 64> v {};
+    std::string plug, plugState, plugKey;   // a plug-in from another maker (type "vst"): its identifier from the scan and the state the page keeps for it (base64)
     void init (FxType t) { type = t; v.fill (0.0f); const auto& d = fxDefs (t); for (size_t i = 0; i < d.size() && i < v.size(); ++i) v[i] = d[i].def; }
     bool setNum (const std::string& key, double x) { const auto& d = fxDefs (type); for (size_t i = 0; i < d.size(); ++i) if (key == d[i].k) { v[i] = (float) x; return true; } return false; }
     // text options (same order as the page): filter mode, compressor style and auto gain
@@ -106,6 +107,7 @@ struct FxSpec
             if (key == "dc") { v[7] = s == "on" ? 1.0f : 0.0f; return true; }
             return false;
         }
+        if (type == FxType::Plugin) { if (key == "plug") { plug = s; return true; } if (key == "state") { plugState = s; return true; } if (key == "key") { plugKey = s; return true; } return false; }
         if (type == FxType::Comp && key == "auto") { v[11] = s == "on" ? 1.0f : 0.0f; return true; }
         return false;
     }

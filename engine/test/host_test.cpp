@@ -102,6 +102,49 @@ int main()
          CHECK (dFix < 1e-6, "key harmonizer follow: the notes of the source track (G) give the same sound as a scale of just G");
         CHECK (dKey > 1e-3, "key harmonizer follow: it is not the same as the key and scale it would use without it");
     }
+    // 3d. plug-ins from other makers: the renderer asks the platform's PluginHost for the slot's effect or instrument
+    {
+        struct HalfFx : le::Fx { void process (float* L, float* R, int n, const le::FxSpec&) override { for (int i = 0; i < n; ++i) { L[i] *= 0.5f; R[i] *= 0.5f; } } };
+        struct ToneInst : le::Inst
+        {
+            bool on = false; double ph = 0, hz = 220;
+            void noteOn (int pitch, float, const le::InstSpec&) override { on = true; hz = 440.0 * std::pow (2.0, (pitch - 69) / 12.0); }
+            void noteOff (int) override { on = false; }
+            void allOff() override { on = false; }
+            void render (float* L, float* R, int n, const le::InstSpec&) override { for (int i = 0; i < n; ++i) { const float v = on ? (float) (0.3 * std::sin (ph)) : 0.0f; ph += 2 * 3.14159265358979 * hz / sr; L[i] = R[i] = v; } }
+        };
+        struct Fake : le::PluginHost
+        {
+            std::vector<std::string> keys, ids, states;
+            std::shared_ptr<le::Fx> effect (const std::string& id, const std::string& key, const std::string& st, double, int) override { keys.push_back (key); ids.push_back (id); states.push_back (st); return std::make_shared<HalfFx>(); }
+            std::shared_ptr<le::Inst> instrument (const std::string& id, const std::string& key, const std::string& st, double sr, int) override { keys.push_back (key); ids.push_back (id); states.push_back (st); auto t = std::make_shared<ToneInst>(); t->prepare (sr); return t; }
+        } fake;
+        auto proj = [] (const std::string& inst, const std::string& fx)
+        {
+            return "{\"cmd\":\"project\",\"project\":{\"bpm\":140,\"master\":1,\"loop\":{\"on\":true,\"start\":0,\"end\":8},\"tracks\":[{\"id\":7,\"name\":\"p\",\"gain\":1,\"pan\":0,\"mute\":false,\"solo\":false,"
+                   "\"inst\":" + inst + ",\"clips\":[{\"start\":0,\"len\":8,\"notes\":[[69,0,8,1]]}],\"fx\":[" + fx + "],\"sends\":{}}],\"buses\":[],\"masterFx\":[]}}";
+        };
+        auto level = [&] (const std::string& pj)
+        {
+            le::Host h; h.renderer.prepare (48000, 512); h.handle (pj); h.handle ("{\"cmd\":\"play\",\"delayMs\":0}");
+            std::vector<float> L, R; render (h, 120, 256, L, R); return rms (L, 4000, 20000);
+        };
+        const std::string vsti = "{\"type\":\"vsti\",\"p\":{\"plug\":\"fake.tone\",\"state\":\"S1\"}}";
+        const double none = level (proj (vsti, ""));
+        le::pluginHost() = &fake;
+        const double inst = level (proj (vsti, ""));
+        const double half = level (proj (vsti, "{\"type\":\"vst\",\"on\":true,\"p\":{\"plug\":\"fake.half\",\"state\":\"S2\"}}"));
+        const double missing = level (proj ("{\"type\":\"vsti\",\"p\":{}}", ""));
+        le::pluginHost() = nullptr;
+        CHECK (none < 1e-9, "plug-in instrument without a host is silent (and is not replaced by Cosmix)");
+        CHECK (inst > 0.05, "plug-in instrument plays through the host");
+        CHECK (std::fabs (half / inst - 0.5) < 0.02, "plug-in effect runs in the track's insert chain");
+        CHECK (missing < 1e-9, "plug-in instrument without an identifier is silent");
+        bool k1 = false, k2 = false, s1 = false, s2 = false, i1 = false, i2 = false;
+        for (size_t i = 0; i < fake.keys.size(); ++i) { k1 = k1 || fake.keys[i] == "i7"; k2 = k2 || fake.keys[i] == "f1_7_0"; s1 = s1 || fake.states[i] == "S1"; s2 = s2 || fake.states[i] == "S2"; i1 = i1 || fake.ids[i] == "fake.tone"; i2 = i2 || fake.ids[i] == "fake.half"; }
+        CHECK (k1 && k2, "plug-in slots are named i<track> and f<kind>_<id>_<index>");
+        CHECK (s1 && s2 && i1 && i2, "plug-in identifier and saved state reach the host");
+    }
     // 4. several worker threads give exactly the same samples
     {
         std::vector<float> A, Ar, B, Br;

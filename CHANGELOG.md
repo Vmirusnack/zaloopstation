@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.23 (2026-12-13)
+
+### Third-party VST3 plug-ins in the desktop engine (stage 1: the engine side)
+- **The Windows and Mac engine can now host VST3 plug-ins**: it scans the standard VST3 folders in the background (the list is cached, so the next start is quick), loads a plug-in as an instrument (MIDI from the track's notes) or as an insert effect, restores its saved state and opens its own window on request.
+- New engine commands `plugscan` and `plugeditor`, new instrument type `vsti` and effect type `vst`. The page side (Library list, adding a plug-in to a track, saving its state in the project) follows in the next version.
+- A missing plug-in does not break the project: an instrument plays silence, an effect passes the sound through.
+- The plug-ins run inside the engine process for now. Running each one in its own process (so a crashing plug-in cannot take the app down) is planned as a later stage.
+- Not yet tested against real plug-ins on a computer: the first Serum or EQ test is the next step.
+
 ## 1.2.22 (2026-12-13)
 
 ### Key Harmonizer "Follow track" runs in the native engine
