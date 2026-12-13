@@ -1181,7 +1181,7 @@ const mtof=p=>440*Math.pow(2,(p-69)/12);
 const DRUMS={36:'Kick',37:'Rim',38:'Snare',39:'Clap',41:'Low Tom',42:'Closed Hat',43:'Floor Tom',45:'Mid Tom',46:'Open Hat',47:'Tom',48:'High Tom',49:'Crash'};
 const COLORS=['#5aa9ff','#52d08a','#ff9f43','#b58cff','#3ed2c9','#ff6f91','#e8c547','#8fa3ff'];
 const DEFREV={synth:.18,bass:0,pad:.4,keys:.22,drums:.1,slicer:.05,audio:0};   // only used to carry old projects and templates over to a Reverb bus
-const TYPES={synth:'Synth Lead',bass:'Bass',pad:'Pad',keys:'Keys',drums:'Drum Kit',kick:'Kick Designer',kb:'Kick Builder',hard:'Hard Synth',wt:'Wavetable Synth',acid:'Acid Synth (303)',ls:'Cosmix',sfx:'FX Riser / Impact',slicer:'Sample Slicer',audio:'Audio Track'};
+const TYPES={synth:'Synth Lead',bass:'Bass',pad:'Pad',keys:'Keys',drums:'Drum Kit',kick:'Kick Designer',kb:'Kick Builder',hard:'Hard Synth',wt:'Wavetable Synth',acid:'Acid Synth (303)',ls:'Cosmix',sfx:'FX Riser / Impact',slicer:'Sample Slicer',audio:'Audio Track',vsti:'VST3 Instrument'};
 let BARS=64;   // length of the arrange canvas in bars: grows with the project, the playhead and the scrolling (see calcBars / ensureBars)
 const ZMIN=2,ZMAX=160;   // horizontal zoom limits, pixels per beat
 const SMP={},LAST={};
@@ -1196,7 +1196,7 @@ const isAcid=t=>t.type==='wt'&&!!(t.wt&&t.wt.acid),typeKey=t=>isAcid(t)?'acid':t
 function newTrack(type,name){
   if(type==='acid'){const t=newTrack('wt',name||'Acid Synth');wtApplyPreset(t,'acid303');return t}
   const d={synth:{wave:'sawtooth',cutoff:.7,rel:.25,rev:0},bass:{wave:'sawtooth',cutoff:.35,rel:.12,rev:0},
-    pad:{wave:'sawtooth',cutoff:.5,rel:1.1,rev:0},keys:{wave:'sine',cutoff:.8,rel:.5,rev:0},drums:{wave:'',cutoff:1,rel:.1,rev:0},kick:{wave:'',cutoff:1,rel:.1,rev:0},kb:{wave:'',cutoff:1,rel:.1,rev:0},hard:{wave:'sawtooth',cutoff:.7,rel:.2,rev:0},wt:{wave:'',cutoff:1,rel:.1,rev:0},ls:{wave:'',cutoff:1,rel:.1,rev:0},sfx:{wave:'',cutoff:1,rel:.1,rev:0},slicer:{wave:'',cutoff:1,rel:.05,rev:0,smp:null},audio:{wave:'',cutoff:1,rel:.1,rev:0}}[type];
+    pad:{wave:'sawtooth',cutoff:.5,rel:1.1,rev:0},keys:{wave:'sine',cutoff:.8,rel:.5,rev:0},drums:{wave:'',cutoff:1,rel:.1,rev:0},kick:{wave:'',cutoff:1,rel:.1,rev:0},kb:{wave:'',cutoff:1,rel:.1,rev:0},hard:{wave:'sawtooth',cutoff:.7,rel:.2,rev:0},wt:{wave:'',cutoff:1,rel:.1,rev:0},ls:{wave:'',cutoff:1,rel:.1,rev:0},vsti:{wave:'',cutoff:1,rel:.1,rev:0},sfx:{wave:'',cutoff:1,rel:.1,rev:0},slicer:{wave:'',cutoff:1,rel:.05,rev:0,smp:null},audio:{wave:'',cutoff:1,rel:.1,rev:0}}[type];
   return Object.assign({id:uid++,type,name:name||TYPES[type],color:COLORS[S.tracks.length%COLORS.length],vol:.75,pan:0,mute:false,solo:false,arm:false,regions:[],fx:[],sends:{},auto:{vol:[],pan:[]},autoMode:'read',ch:null},d);
 }
 function newRegion(start,len,name){return {id:uid++,start,len,name:name||'Region',notes:[]}}
@@ -1273,6 +1273,7 @@ function startVoice(t,p,when,vel,dur){
   if(t.type==='slicer')return sliceVoice(t,p,when,vel);
   if(t.type==='ls')return EB.offline()?null:lsVoice(t,p,when,vel);   // native tracks: the notes go to the audio engine
   if(EB.native(t))return lsVoice(t,p,when,vel);
+  if(t.type==='vsti')return null;   // a VST3 instrument is played by the engine only
   if(t._fxLazy)rebuildFx(t,true);   // the page plays this track after all: its inserts are needed now
   const v=Math.pow(vel/127,1.3);
   if(t.type==='drums'){drum(t,p,when,v);return {off(){}}}
@@ -1696,7 +1697,7 @@ function renderInspector(){
    <div class="btnrow"><button class="mini" id="iRd">Duplicate</button><button class="mini" id="iRs2" title="Split at the playhead (T)">Split</button><button class="mini danger" id="iRx">Delete region</button></div>`:''}
   <h4>Track</h4>
   <div class="row"><label>Name</label><input class="txt" id="iTn" value="${esc(t.name)}"></div>
-  <div class="row"><label>Instrument</label><select class="sb" id="iTt">${Object.entries(TYPES).filter(([k])=>(k==='audio')===(t.type==='audio')).map(([k,v])=>`<option value="${k}"${k===typeKey(t)?' selected':''}>${v}</option>`).join('')}</select></div>
+  <div class="row"${t.type==='vsti'?' style="display:none"':''}><label>Instrument</label><select class="sb" id="iTt">${Object.entries(TYPES).filter(([k])=>k!=='vsti'&&(k==='audio')===(t.type==='audio')).map(([k,v])=>`<option value="${k}"${k===typeKey(t)?' selected':''}>${v}</option>`).join('')}</select></div>
   ${t.type==='audio'?'<div class="btnrow"><button class="mini" id="iAud">Add audio file…</button></div>'+audInputHtml(t):''}
   ${hasWave?`<div class="row"><label>Waveform</label><select class="sb" id="iTw">${['sawtooth','square','triangle','sine'].map(w=>`<option${w===t.wave?' selected':''}>${w}</option>`).join('')}</select></div>`:''}
   ${t.type!=='drums'&&t.type!=='slicer'&&t.type!=='audio'&&t.type!=='ls'&&!isHardType(t)?`<div class="row"><label>Cutoff</label><input type="range" id="iTc" min="0" max="1" step=".01" value="${t.cutoff}"></div>
@@ -1739,8 +1740,8 @@ function renderInspector(){
   on('iM','click',()=>{t.mute=!t.mute;mixChanged()});on('iS','click',()=>{t.solo=!t.solo;mixChanged()});on('iA','click',()=>{S.tracks.forEach(x=>x.arm=false);t.arm=!t.arm;mixChanged()});on('iPh','click',()=>{pushUndo();t.phase=!t.phase;applyMix();renderInspector();changed()});
   mountInst(t);bindMidi(t,r);on('iTx','click',()=>deleteTrack(t));on('iFz','click',()=>frzToggle(t));on('iBn','click',()=>bounceInPlace(t));renderFx(t);bindSends(t);on('iAud','click',()=>pickAudio(t));if(t.type==='audio')bindAudInput(t);if(t.type==='drums')bindDrummer(t,r);
 }
-function addTrack(type){
-  pushUndo();const t=newTrack(type);S.tracks.push(t);if(ac){buildChain(t);applyMix()}S.selTrack=t.id;S.selRegion=null;renderAll();changed();
+function addTrack(type,plug){
+  pushUndo();const t=newTrack(type);if(type==='vsti'&&plug){t.vs={id:plug.id,name:plug.name,state:''};t.name=plug.name}S.tracks.push(t);if(ac){buildChain(t);applyMix()}S.selTrack=t.id;S.selRegion=null;renderAll();changed();
   $('hdrRows').scrollTop=1e5;$('laneScroll').scrollTop=1e5;if(type==='slicer')openBottom('slice');
   if(type==='kb'){kbRandomize(kbP(t),'zaag',Math.floor(Math.random()*1e6));changed();openKb(t)}
 }
@@ -2202,7 +2203,9 @@ function makeIR(ctx,sec){
   C.set(key,b);if(C.size>8)C.delete(C.keys().next().value);return b;
 }
 const MAX_FX=6;
-function newFx(type){const p={};FX_DEFS[type].params.forEach(x=>p[x.k]=x.def);if(FX_DEFS[type].init)FX_DEFS[type].init(p);return {id:uid++,type,on:true,p}}
+FX_DEFS.vst={name:'VST3 plugin',params:[]};   // last, so the colours of the other inserts keep their places
+function newFx(type,plug){const p={};FX_DEFS[type].params.forEach(x=>p[x.k]=x.def);if(FX_DEFS[type].init)FX_DEFS[type].init(p);const f={id:uid++,type,on:true,p};if(type==='vst'&&plug)f.vs={id:plug.id,name:plug.name,state:''};return f}
+const fxName=fx=>fx.type==='vst'&&fx.vs&&fx.vs.name?fx.vs.name:FX_DEFS[fx.type].name;
 
 function makeFx(ctx,fx){
   const def=FX_DEFS[fx.type];if(!def)return null;
@@ -2220,6 +2223,7 @@ function makeFx(ctx,fx){
   else if(fx.type==='keyharm'){inst=makeKeyHarm(ctx,offline,fx.p,set,val)}
   else if(fx.type==='ott'){inst=makeOtt(ctx,offline,fx.p,set,val)}
   else if(fx.type==='tune'){inst=makeTune(ctx,offline,fx.p,set,val)}
+  else if(fx.type==='vst'){const g=ctx.createGain();inst={in:g,out:g,update(){}}}   // a VST3 plug-in is played by the engine; here (and in the export) the sound passes through
   else if(fx.type==='eq'){
     const ls=ctx.createBiquadFilter(),m1=ctx.createBiquadFilter(),m2=ctx.createBiquadFilter(),hs=ctx.createBiquadFilter();
     ls.type='lowshelf';m1.type='peaking';m2.type='peaking';hs.type='highshelf';ls.connect(m1);m1.connect(m2);m2.connect(hs);
@@ -2296,6 +2300,7 @@ function fxFmt(d,v){
 function fxParamsBody(t,fx){
   const def=FX_DEFS[fx.type],body=document.createElement('div');body.className='fxp';
   if(fx.type==='keyharm')return khPanel(t,fx);
+  if(fx.type==='vst')return vstPanel(t,fx);
   if(fx.type==='ott')body.appendChild(ottDisplay(t,fx));
   if(fx.type==='tune')body.appendChild(tuneDisplay(t,fx));
   def.params.forEach(d=>{
@@ -2322,7 +2327,7 @@ function renderFx(t){
   t.fx.forEach(fx=>{
     const def=FX_DEFS[fx.type],el=document.createElement('div'),open=FXUI.open.has(fx.id);
     el.className='fx'+(fx.on===false?' off':'');
-    el.innerHTML=`<div class="fxh"><button class="mini pw${fx.on===false?'':' on'}" title="Bypass on/off">⏻</button><b title="Show or hide settings">${def.name}</b><button class="mini" title="Remove">✕</button></div>`;
+    el.innerHTML=`<div class="fxh"><button class="mini pw${fx.on===false?'':' on'}" title="Bypass on/off">⏻</button><b title="Show or hide settings">${esc(fxName(fx))}</b><button class="mini" title="Remove">✕</button></div>`;
     const [bp,bx]=el.querySelectorAll('button'),nm=el.querySelector('b');
     bp.onclick=()=>{fx.on=fx.on===false;rebuildFx(t);renderFx(t);changed()};
     bx.onclick=()=>{pushUndo();t.fx.splice(t.fx.indexOf(fx),1);rebuildFx(t);renderFx(t);changed()};
@@ -2340,7 +2345,7 @@ function renderFx(t){
   });
   const add=document.createElement('button');add.className='mini';add.textContent='＋ Insert';add.style.alignSelf='flex-start';
   add.onclick=e=>{if(t.fx.length>=MAX_FX)return toast('Up to '+MAX_FX+' inserts per track');
-    showMenu(e.currentTarget,Object.entries(FX_DEFS).map(([k,d])=>[d.name,()=>{pushUndo();const fx=newFx(k);t.fx.push(fx);FXUI.open.add(fx.id);rebuildFx(t);renderFx(t);changed()}]))};
+    showMenu(e.currentTarget,insMenuItems(t,(k,q)=>{pushUndo();const fx=newFx(k,q);t.fx.push(fx);FXUI.open.add(fx.id);rebuildFx(t);renderFx(t);changed()}))};
   box.appendChild(add);
 }
 /* ============ Step Editor ============
@@ -3135,10 +3140,10 @@ function fxChanged(t){
   refreshInserts(t);if(bottomOpen&&bottomMode==='dev')renderDevices();if(insShown(t))renderFx(t);refreshFxWin();if(typeof refreshDistWin==='function')refreshDistWin();
   if(EQW.el&&!EQW.el.hidden){const f=eqFx(),b=$('eqPw');if(f&&b)b.classList.toggle('on',f.on!==false)}
 }
-function openFx(t,fx){if(fx.type==='imager')openImager(t,fx);else if(fx.type==='clip')openClip(t,fx);else if(fx.type==='proq')openEq(t,fx);else if(fx.type==='comp')openComp(t,fx);else if(fx.type==='hdist')openDist(t,fx);else openFxWin(t,fx)}
-function addInsert(t,type,open){
+function openFx(t,fx){if(fx.type==='vst')EB.plugOpen('f'+fx.id);else if(fx.type==='imager')openImager(t,fx);else if(fx.type==='clip')openClip(t,fx);else if(fx.type==='proq')openEq(t,fx);else if(fx.type==='comp')openComp(t,fx);else if(fx.type==='hdist')openDist(t,fx);else openFxWin(t,fx)}
+function addInsert(t,type,open,plug){
   if((t.fx||[]).length>=MAX_FX)return toast('Up to '+MAX_FX+' inserts per strip');
-  pushUndo();const fx=newFx(type);t.fx.push(fx);FXUI.open.add(fx.id);rebuildFx(t);fxChanged(t);changed();if(open)openFx(t,fx);return fx;
+  pushUndo();const fx=newFx(type,plug);t.fx.push(fx);FXUI.open.add(fx.id);rebuildFx(t);fxChanged(t);changed();if(open)openFx(t,fx);return fx;
 }
 function removeInsert(t,fx){
   pushUndo();t.fx.splice(t.fx.indexOf(fx),1);rebuildFx(t);
@@ -3146,7 +3151,26 @@ function removeInsert(t,fx){
   fxChanged(t);changed();
 }
 function toggleInsert(t,fx){fx.on=fx.on===false;rebuildFx(t);fxChanged(t);changed()}
-const insMenuItems=(t,fn)=>Object.entries(FX_DEFS).map(([k,d])=>[d.name,()=>fn(k)]);
+const insMenuItems=(t,fn)=>{
+  const a=Object.entries(FX_DEFS).filter(([k])=>k!=='vst').map(([k,d])=>[d.name,()=>fn(k)]);
+  if(EB.plugOk()){const fl=EB.plugList(false);fl.slice(0,40).forEach(q=>a.push([q.name+' (VST3)',()=>fn('vst',q)]));
+    if(fl.length>40)a.push(['More VST3 effects in the Library…',()=>{LIB.tab='plug';libToggle(true)}]);
+    if(!fl.length)a.push(['VST3 plug-ins: scan…',()=>EB.plugScan()])}
+  return a;
+};
+function addMenuItems(){
+  const a=Object.entries(TYPES).filter(([k])=>k!=='vsti').map(([k,v])=>[v,()=>addTrack(k)]);
+  if(EB.plugOk()){const il=EB.plugList(true);il.slice(0,40).forEach(q=>a.push([q.name+' (VST3)',()=>addTrack('vsti',q)]));
+    if(il.length>40)a.push(['More VST3 instruments in the Library…',()=>{LIB.tab='plug';libToggle(true)}]);
+    if(!il.length)a.push(['VST3 plug-ins: scan…',()=>EB.plugScan()])}
+  return a;
+}
+/* the panel of a VST3 insert: the plug-in has its own window in the engine */
+function vstPanel(t,fx){
+  const body=document.createElement('div');body.className='fxp';const v=fx.vs||{};
+  body.innerHTML=`<div class="btnrow"><button class="mini">Open plug-in window</button></div><div class="eqhint" style="margin:6px 0 0">${esc(EB.plugStatus('f'+fx.id,v))}</div>`;
+  body.querySelector('button').onclick=()=>openFx(t,fx);return body;
+}
 
 function fillInserts(box,t){
   const sig=(t.fx||[]).map(f=>f.id+(f.on===false?'x':'o')+f.type).join(',')+'|'+insName(t);   // leave the DOM alone when nothing changed, so a click is not lost
@@ -3155,8 +3179,8 @@ function fillInserts(box,t){
   (t.fx||[]).forEach(fx=>{
     const el=document.createElement('div'),def=FX_DEFS[fx.type];
     el.className='islot'+(fx.on===false?' off':'');el.tabIndex=0;el.setAttribute('role','button');el.dataset.fx=fx.id;
-    el.title=def.name+' on '+insName(t)+'. Click to open, right-click for more';
-    el.innerHTML=`<i class="pdot" title="Bypass on/off"></i><span>${esc(def.name)}</span>`;
+    el.title=fxName(fx)+' on '+insName(t)+'. Click to open, right-click for more';
+    el.innerHTML=`<i class="pdot" title="Bypass on/off"></i><span>${esc(fxName(fx))}</span>`;
     el.onclick=e=>{e.stopPropagation();if(e.target.classList.contains('pdot'))toggleInsert(t,fx);else openFx(t,fx)};
     el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();openFx(t,fx)}else if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();e.stopPropagation();removeInsert(t,fx)}};
     el.oncontextmenu=e=>{e.preventDefault();showMenu({getBoundingClientRect:()=>({left:e.clientX,bottom:e.clientY,top:e.clientY})},[
@@ -3168,7 +3192,7 @@ function fillInserts(box,t){
   });
   if((t.fx||[]).length<MAX_FX){
     const add=document.createElement('div');add.className='islot add';add.tabIndex=0;add.setAttribute('role','button');add.textContent='＋';add.title='Add an insert';
-    const go=e=>{e.stopPropagation();showMenu(add,insMenuItems(t,k=>addInsert(t,k,true)))};
+    const go=e=>{e.stopPropagation();showMenu(add,insMenuItems(t,(k,q)=>addInsert(t,k,true,q)))};
     add.onclick=go;add.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go(e)}};
     box.appendChild(add);
   }
@@ -3191,7 +3215,7 @@ function refreshFxWin(){if(FXW.el&&!FXW.el.hidden)renderFxWin()}
 function renderFxWin(){
   const t=fxwTarget(),fx=fxwFx();if(!t||!fx){closeFxWin();return}
   const def=FX_DEFS[fx.type];
-  FXW.el.innerHTML=`<div class="fxwh"><b>${esc(def.name)}</b><span class="eqsub">${esc(insName(t))}</span><span class="sp"></span><button class="mini pw${fx.on===false?'':' on'}" id="fxwPw" title="Bypass on/off">⏻</button><button class="mini" id="fxwX" aria-label="Close">✕</button></div>`;
+  FXW.el.innerHTML=`<div class="fxwh"><b>${esc(fxName(fx))}</b><span class="eqsub">${esc(insName(t))}</span><span class="sp"></span><button class="mini pw${fx.on===false?'':' on'}" id="fxwPw" title="Bypass on/off">⏻</button><button class="mini" id="fxwX" aria-label="Close">✕</button></div>`;
   const body=fxParamsBody(t,fx);body.classList.add('fxwb');
   body.addEventListener('change',()=>{refreshInserts(t);if(insShown(t))renderFx(t)});   // keep the inspector card in step when a drag ends
   FXW.el.appendChild(body);
@@ -5583,6 +5607,10 @@ function mountInst(t){
     box.appendChild(instRows(t,k,KICK_SPEC,key=>{if(key==='drive'||key==='clip')applyDrive(t)}));
     const b=document.createElement('div');b.className='btnrow';b.innerHTML='<button class="mini">▶ Audition</button>';b.firstChild.onclick=()=>auditionTrack(t,53,.8);box.appendChild(b);
     const hint=document.createElement('div');hint.className='eqhint';hint.style.margin='6px 0 0';hint.textContent='The tail is tuned to the note you play, folded into the 38 to 78 Hz range. Change the notes for a melodic kick.';box.appendChild(hint);
+  }else if(t.type==='vsti'){
+    const v=t.vs||{};head.textContent='VST3 · '+(v.name||'no plug-in');box.appendChild(head);
+    const b=document.createElement('div');b.className='btnrow';b.innerHTML='<button class="mini">Open plug-in window</button>';b.firstChild.onclick=()=>EB.plugOpen('i'+t.id);box.appendChild(b);
+    const hint=document.createElement('div');hint.className='eqhint';hint.style.margin='6px 0 0';hint.textContent=EB.plugStatus('i'+t.id,v)+' The notes of this track play the plug-in. The sound is made by the engine of the Windows and Mac app; the export in the page does not include VST3 plug-ins yet.';box.appendChild(hint);
   }else if(t.type==='kb'){
     head.textContent='Kick Builder';box.appendChild(head);const kb=kbP(t);
     box.appendChild(selRow('Genre',KB_GENRES,kb.genre,v=>{kb.genre=v;kbRandomize(kb,v,Math.floor(Math.random()*1e6));kbFlush();mountInst(t);changed();kbPlay(t)}));
@@ -9279,7 +9307,7 @@ function logicKey(e){
     if(k==='ArrowRight'||k==='ArrowLeft'){ZXF=0;S.zx=clamp(S.zx*(k==='ArrowRight'?1.25:.8),ZMIN,ZMAX);$('zoomArr').value=S.zx;applyZoom();return true}
   }
   if(mod&&alt){
-    if(kl==='n'){showMenu($('addTrack'),Object.entries(TYPES).map(([kk,v])=>[v,()=>addTrack(kk)]).concat([['Import audio file…',()=>pickAudio(null)]]));return true}
+    if(kl==='n'){showMenu($('addTrack'),addMenuItems().concat([['Import audio file…',()=>pickAudio(null)]]));return true}
     if(kl==='i'){$('midIn').click();return true}
     return false;
   }
@@ -9596,7 +9624,7 @@ function bind(){
   $('snapRoll').onchange=e=>{R.snap=+e.target.value;renderRoll()};
   $('toolPtr').onclick=()=>setTool('ptr');$('toolPen').onclick=()=>setTool('pen');$('bQuant').onclick=quantizeSel;
   $('bFn').onclick=e=>showMenu(e.currentTarget,[['Legato (fill gaps)',()=>noteFn('legato')],['Humanize',()=>noteFn('humanize')],['Reverse order',()=>noteFn('reverse')],['Velocity to 100',()=>noteFn('vel100')],['Transpose +1',()=>noteFn('tr1')],['Transpose −1',()=>noteFn('tr-1')],['Transpose +12',()=>noteFn('tr12')],['Transpose −12',()=>noteFn('tr-12')]]);
-  $('addTrack').onclick=e=>showMenu(e.currentTarget,Object.entries(TYPES).map(([k,v])=>[v,()=>addTrack(k)]).concat([['Import audio file…',()=>pickAudio(null)]]));
+  $('addTrack').onclick=e=>showMenu(e.currentTarget,addMenuItems().concat([['Import audio file…',()=>pickAudio(null)]]));
   $('bFile').onclick=e=>showMenu(e.currentTarget,[['Start page / new project…',showWelcome],['Appearance and themes…',toggleAppear],[`Project style: ${STYLES[S.style].name} ▸ switch to ${STYLES[S.style==='logic'?'bitwig':'logic'].name}`,()=>setStyle(S.style==='logic'?'bitwig':'logic')],['Language / Мова: '+(curLang()==='uk'?'Українська ▸ English':'English ▸ Українська'),()=>setLang(curLang()==='uk'?'en':'uk')],['Open project…',()=>$('projIn').click()],['Save project',saveProject],['Bounce project to WAV',()=>bounce('project')],['Bounce cycle range to WAV',()=>bounce('cycle')],['Add marker at playhead',()=>addMarker(snapB(headPos(),1))],['Import audio file…',()=>pickAudio(selTrackObj())],['Import MIDI file (.mid)…',()=>$('midIn').click()],['Export MIDI file (.mid)',exportMidi],['Export stems (ZIP of WAV files)',exportStems]]);
   $('audIn').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)importAudio(f,audTarget);audTarget=null});
   $('midIn').addEventListener('change',e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)importMidiFiles(fs)});
@@ -10312,7 +10340,7 @@ EB.fxOk=t=>{const ok=new Set((EB.info&&EB.info.fx)||EB.fxDefault),sc=!!(EB.info&
   // a Key Harmonizer that listens is done by the page; one that follows another track is in the engine when that track is a MIDI track there too (the engine knows its notes)
   if((t.fx||[]).some(f=>f.on!==false&&f.type==='keyharm'&&f.p&&f.p.mode&&f.p.mode!==KH_MODES[0]&&!EB.khFollowOk(t,f)))return false;
   // a compressor with an external sidechain needs an engine that can listen to another track, and the key has to be a track (not a bus)
-  return (t.fx||[]).every(f=>f.on===false||(ok.has(f.type)&&(!(f.type==='comp'&&f.p&&f.p.sidechain)||(sc&&!f.p.scl&&S.tracks.some(y=>String(y.id)===String(f.p.sidechain))))))};   // a track with an effect the engine lacks stays in the page, so nothing is lost
+  return (t.fx||[]).every(f=>f.on===false||(ok.has(f.type)&&(f.type!=='vst'||!!(f.vs&&f.vs.id))&&(!(f.type==='comp'&&f.p&&f.p.sidechain)||(sc&&!f.p.scl&&S.tracks.some(y=>String(y.id)===String(f.p.sidechain))))))};   // a track with an effect the engine lacks stays in the page, so nothing is lost
 EB.instDefault=['kick','drums','hard'];   // what engines before the basic instruments could play (their hello has no "inst" list)
 EB.instKnown=ty=>new Set((EB.info&&EB.info.inst)||EB.instDefault).has(ty);
 EB.wtPlain=t=>typeof wfxList==='function'&&wfxList(t).every(sl=>!sl||!sl.ty||!sl.on||(!!(EB.info&&EB.info.wtfx)&&sl.ty!=='comp'));   // the synth's own FX rack (8 slots) is in the engine except the compressor: a Wavetable track with an active compressor slot (or on an older engine any slot) stays in the page
@@ -10333,6 +10361,34 @@ EB.lanes=t=>{
   });
   return out;
 };
+EB.plugs={list:[],scanning:false};EB.plugLoaded={};EB.plugErr={};EB.plugWant=null;
+EB.plugOk=()=>!!(EB.avail()&&EB.on&&EB.info&&EB.info.vst);
+EB.plugList=inst=>(EB.plugs.list||[]).filter(p=>!!p.inst===!!inst);
+EB.plugById=id=>(EB.plugs.list||[]).find(p=>p.id===id);
+EB.plugScan=()=>{if(!EB.plugOk())return toast('VST3 plug-ins need the engine of the Windows or Mac app');EB.plugs.scanning=true;EB.send({cmd:'plugscan'});EB.plugRefresh()};
+EB.plugRefresh=()=>{try{if(LIB.open&&LIB.tab==='plug')libRender()}catch(e){}};
+EB.plugFind=key=>{
+  const id=key.slice(1);
+  if(key[0]==='i'){const t=S.tracks.find(x=>String(x.id)===id&&x.vs);return t?t.vs:null}
+  for(const o of [...S.tracks,...S.buses,{fx:S.masterFx}]){const f=(o.fx||[]).find(x=>String(x.id)===id&&x.vs);if(f)return f.vs}
+  return null;
+};
+EB.plugStatus=(key,v)=>{
+  if(!EB.avail())return 'VST3 plug-ins run in the Windows and Mac app. Here the sound passes through.';
+  if(!EB.plugOk())return 'The engine is not running. It starts when you press play.';
+  if(EB.plugErr[key])return 'Problem: '+EB.plugErr[key]+'.';
+  if(EB.plugLoaded[key])return 'Loaded'+(EB.plugLoaded[key].latency?' · latency '+EB.plugLoaded[key].latency+' samples':'')+'.';
+  if(v&&v.id&&!EB.plugById(v.id)&&!EB.plugs.scanning&&EB.plugs.list.length)return 'This plug-in was not found on this computer: install it and scan again.';
+  return EB.plugs.scanning?'Scanning for plug-ins…':'Not loaded yet. It loads when the track plays in the engine.';
+};
+EB.plugOpen=key=>{
+  if(!EB.avail())return toast('VST3 plug-ins run in the Windows and Mac app');
+  if(!EB.plugOk()){if(!EB.on&&!EB.starting)EB.start();return toast('The engine is starting. Open the plug-in again in a moment')}
+  delete EB.plugErr[key];
+  if(EB.plugLoaded[key]){EB.send({cmd:'plugeditor',key});return}
+  EB.plugWant=key;EB.flush(true);toast('Loading the plug-in…');
+  setTimeout(()=>{if(EB.plugWant===key){EB.plugWant=null;toast('The plug-in did not load. Is the track played by the engine? See the sound report')}},6000);
+};
 EB.instType=t=>t.type==='kick'&&kickP(t).src==='pack'?'kickpk':t.type==='kb'?'kbs':t.type;   // a kick from the sample pack is its own engine instrument
 EB.packFit=t=>{const k=kickP(t),q=kickFit(kickFolOf(k),k.bpm0),sb=q===1?null:kickStrBuf(k.pk,q);return {q,sb,id:sb?Math.round(q*100)*1000+k.pk:k.pk}};   // the stretched sample gets its own id in the engine
 EB.packReady=t=>{try{const ok=!!(ac&&ac._kb&&ac._kb[kickP(t).pk]);if(ok)EB.packFit(t);return ok}catch(e){return false}};   // packFit also starts the stretch; until it is ready the plain sample plays   // the sample must be decoded first, so it can be sent to the engine
@@ -10347,7 +10403,7 @@ EB.kbSend=(t,pc)=>{
   const r=kbGet(t,pc,ac.sampleRate);if(!r||!r.data.length)return;EB.kbSent[id]=key;
   EB.send({cmd:'sample',id,rate:r.sr,l:EB.wtB64(r.data instanceof Float32Array?r.data:new Float32Array(r.data)),r:''});
 };
-EB.baseOk=t=>EB.autoOk(t)&&(t.type==='drums'||t.type==='hard'||t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys'||t.type==='sfx'||(t.type==='wt'&&EB.wtPlain(t))||(t.type==='kick'&&(kickP(t).src!=='pack'||EB.packReady(t)))||(t.type==='kb'&&EB.kbReady(t)))&&EB.instKnown(EB.instType(t))&&EB.fxOk(t);
+EB.baseOk=t=>EB.autoOk(t)&&(t.type==='drums'||t.type==='hard'||t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys'||t.type==='sfx'||(t.type==='wt'&&EB.wtPlain(t))||(t.type==='kick'&&(kickP(t).src!=='pack'||EB.packReady(t)))||(t.type==='kb'&&EB.kbReady(t))||(t.type==='vsti'&&!!(t.vs&&t.vs.id)))&&EB.instKnown(EB.instType(t))&&EB.fxOk(t);
 /* Tracks that a sidechain ties together (a compressor and the track it listens to, or that track and everything sent to a bus whose compressor listens to it) are
    in the engine together or not at all: the key signal only exists on the side where the key track plays. */
 EB.scGroup=t=>{
@@ -10385,6 +10441,7 @@ EB.nativeSched=t=>!t.frz&&!LAUNCH.st[t.id]&&((t.type==='ls'&&EB.avail())||EB.fro
 EB.inProject=t=>!t.frz&&(t.type==='ls'||(S.playing?EB.frozen.has(t.id):(EB.useAll&&EB.ready()&&EB.instOk(t))));
 EB.has=()=>S.tracks.some(EB.wants);
 EB.instParams=t=>{
+  if(t.type==='vsti'){const v=t.vs||{};return {plug:v.id||'',state:EB.plugLoaded['i'+t.id]?undefined:(v.state||undefined)}}   // the saved state goes to the engine until the plug-in is loaded there
   if(t.type==='kb'){const k=kbP(t);return {base:EB.kbBase(t),root:k.pm==='fixed'?(k.root|0):-1,vol:k.vol==null?1:k.vol}}
   if(t.type==='kick'&&kickP(t).src==='pack'){const k=kickP(t),it=KICK_PACK.find(x=>x.n===k.pk)||{key:'F'};const f=EB.packFit(t);return {pk:f.id,key:KEY_PC[it.key],tune:k.tune||0,plen:(k.plen||400)*(f.sb?f.q:1),drive:k.drive||0,clip:k.clip||0,mode:k.mode||'tanh'}}
   if(t.type==='kick'){const k=kickP(t),o={};['punch','sweep','len','click','tail','tlen','tune','drive','clip','mode'].forEach(x=>o[x]=k[x]);return o}
@@ -10396,7 +10453,7 @@ EB.instParams=t=>{
 };
 EB.ready=()=>EB.avail()&&EB.on&&!!EB.info;
 EB.cnt={};EB.send=o=>{try{EB.cnt[o.cmd]=(EB.cnt[o.cmd]||0)+1;window.loopEngine.send(o)}catch(e){EB.cnt.fail=(EB.cnt.fail||0)+1}};
-EB.fxList=a=>(a||[]).map(f=>({type:f.type,on:f.on!==false,p:f.type==='hdist'?Object.assign({},f.p||{},{bpm:S.bpm}):(f.p||{})}));   // Harmonic Distortion needs the tempo for its synced LFO
+EB.fxList=a=>(a||[]).map(f=>f.type==='vst'?{type:'vst',on:f.on!==false,p:{plug:(f.vs&&f.vs.id)||'',key:String(f.id),state:EB.plugLoaded['f'+f.id]?undefined:((f.vs&&f.vs.state)||undefined)}}:({type:f.type,on:f.on!==false,p:f.type==='hdist'?Object.assign({},f.p||{},{bpm:S.bpm}):(f.p||{})}));   // Harmonic Distortion needs the tempo for its synced LFO
 EB.sendMap=t=>{const o={};Object.entries(t.sends||{}).forEach(([k,v])=>{if(v>0)o[k]=v});return o};
 /* Live view of one insert for the Imager and Clipper windows when a track plays in the native engine: the engine keeps the last samples of that insert and sends them with its state. */
 EB.probeKey='';EB.probeAt=0;EB.pr=null;
@@ -10469,10 +10526,14 @@ EB.start=async()=>{
 };
 EB.msg=m=>{
   if(!m)return;
-  if(m.t==='hello'){const first=!EB.info;EB.info=m;EB.unlazy();EB.on=true;EB.err='';EB.last='';EB.tbSent=['','','',''];EB.wtSent={};EB.smpSent={};EB.kbSent={};EB.syncTables();EB.flush(true);EB.paint();
+  if(m.t==='hello'){const first=!EB.info;EB.info=m;EB.unlazy();EB.on=true;EB.err='';EB.last='';EB.tbSent=['','','',''];EB.wtSent={};EB.smpSent={};EB.kbSent={};EB.plugLoaded={};EB.plugErr={};EB.plugWant=null;if(m.vst)EB.send({cmd:'plugscan'});EB.syncTables();EB.flush(true);EB.paint();
     if(first&&EB.useAll){try{toast('Native audio engine is on ('+(m.device||'default output')+')')}catch(e){}}
     if(S.playing&&S.tracks.some(t=>t.type==='ls'))EB.startPlay()}
   else if(m.t==='state'){EB.playing=!!m.playing;if(m.probe&&EB.probeKey){const l=EB.probeF32(m.probe.l),r=EB.probeF32(m.probe.r);if(l&&r)EB.pr={l,r,ip:+m.probe.ip||0,op:+m.probe.op||0,t:performance.now()}}const p=m.master||[0,0];EB.peak=Math.max(p[0]||0,p[1]||0);EB.peakMax=Math.max(EB.peakMax||0,EB.peak);EB.paintMeter()}
+  else if(m.t==='plugins'){EB.plugs={list:(m.list||[]).filter(x=>x&&x.id),scanning:!!m.scanning};EB.plugRefresh();try{renderAll()}catch(e){}}
+  else if(m.t==='plugloaded'){EB.plugLoaded[m.key]={name:m.name,latency:m.latency|0};delete EB.plugErr[m.key];if(EB.plugWant===m.key){EB.plugWant=null;EB.send({cmd:'plugeditor',key:m.key})}}
+  else if(m.t==='plugerror'){EB.plugErr[m.key]=String(m.error||'error');if(EB.plugWant===m.key)EB.plugWant=null;try{toast('VST3: '+EB.plugErr[m.key])}catch(e){}}
+  else if(m.t==='plugstate'){const v=EB.plugFind(String(m.key||''));if(v&&typeof m.state==='string'&&v.state!==m.state){v.state=m.state;changed()}}
   else if(m.t==='unsupported'){const k=(m.effects||[]).join(', ');if(k!==EB.warned){EB.warned=k;try{toast('Native engine skips effects it does not have yet: '+k)}catch(e){}}}
   else if(m.t==='sample'&&m.error){EB.smpErr=m.id+': '+m.error;if(EB.smpSent)EB.smpSent[m.id]=0;try{toast('Kick sample not loaded in the engine: '+m.error)}catch(e){}}
   else if(m.t==='wavetable'&&m.error){try{toast('Wavetable not loaded: '+m.error)}catch(e){}}
@@ -11028,7 +11089,7 @@ function devInstCard(t){
 function devFxCard(t,fx){
   const def=FX_DEFS[fx.type],c=document.createElement('div');
   c.className='dcard'+(fx.on===false?' off':'')+(DEV.col.has(fx.id)?' col':'');
-  c.innerHTML=`<div class="dh"><button class="mini pw${fx.on===false?'':' on'}" title="Bypass on/off">⏻</button><b title="Show or hide the settings">${esc(def.name)}</b><button class="mini" title="Move left">◀</button><button class="mini" title="Move right">▶</button><button class="mini" title="Remove">✕</button></div><div class="dbody"></div>`;
+  c.innerHTML=`<div class="dh"><button class="mini pw${fx.on===false?'':' on'}" title="Bypass on/off">⏻</button><b title="Show or hide the settings">${esc(fxName(fx))}</b><button class="mini" title="Move left">◀</button><button class="mini" title="Move right">▶</button><button class="mini" title="Remove">✕</button></div><div class="dbody"></div>`;
   const [pw,l,r,x]=c.querySelectorAll('button'),b=c.querySelector('.dbody');
   pw.onclick=()=>toggleInsert(t,fx);
   const mv=d=>{const i=t.fx.indexOf(fx),j=i+d;if(j<0||j>=t.fx.length)return;pushUndo();t.fx.splice(i,1);t.fx.splice(j,0,fx);rebuildFx(t);fxChanged(t);changed()};
@@ -11112,7 +11173,7 @@ function devBar(){
 function devGraph(t,isTrack){
   const NW=128,NH=54,GAP=64,X0=16,Y0=22,NS='http://www.w3.org/2000/svg',nodes=[];
   if(isTrack)nodes.push({k:'inst',name:typeLabel(t),sub:t.name,c:'lime',on:true});
-  (t.fx||[]).forEach(fx=>nodes.push({k:'fx',fx,name:FX_DEFS[fx.type].name,sub:fx.type,c:devColOf(fx),on:fx.on!==false}));
+  (t.fx||[]).forEach(fx=>nodes.push({k:'fx',fx,name:fxName(fx),sub:fx.type,c:devColOf(fx),on:fx.on!==false}));
   nodes.push({k:'out',name:t===MASTER?'Output':'Master',sub:t===MASTER?'':(isTrack?'Mix':'Bus'),c:'cyan',on:true});
   const mods=isTrack&&t.type==='ls'?DEV_MODS:[],W=Math.max(nodes.length*(NW+GAP)-GAP+2*X0,mods.length*(NW+14)+2*X0),H=Y0+NH+(mods.length?90+NH:30);
   const svg=document.createElementNS(NS,'svg');svg.setAttribute('width',W);svg.setAttribute('height',H);svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
@@ -11156,7 +11217,7 @@ function renderDevices(){
   if((t.fx||[]).length<MAX_FX){
     if(row.children.length)row.appendChild(arrow());
     const add=document.createElement('div');add.className='dadd';add.tabIndex=0;add.setAttribute('role','button');add.textContent='＋';add.title='Add an insert';
-    add.onclick=()=>showMenu(add,insMenuItems(t,k=>addInsert(t,k,false)));
+    add.onclick=()=>showMenu(add,insMenuItems(t,(k,q)=>addInsert(t,k,false,q)));
     add.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();add.onclick()}};row.appendChild(add);
   }
   if(isTrack){const md=t.type==='ls'?null:devModsFor(t);if(t.type==='ls'){const l=document.createElement('div');l.className='dmodlbl';l.textContent='Modulators';row.appendChild(l);DEV_MODS.forEach(m=>row.appendChild(devModCard(t,m)))}else if(md.length){const l=document.createElement('div');l.className='dmodlbl';l.textContent=t.type==='kick'?'Curves':'Modulators';row.appendChild(l);md.forEach(d=>row.appendChild(devModCardG(t,d)))}}
@@ -11179,7 +11240,7 @@ window.addEventListener('resize',()=>{clearTimeout(mixDock._t);mixDock._t=setTim
 document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('#rmix [data-a=rmclose]'))mixDockToggle(false)});
 /* --- Library: a side panel with plugins (instruments and effects) and samples. Close it with the x, the Library button or Y. --- */
 const LIB={open:false,tab:'plug',q:'',sel:null,src:null,playing:null,cache:{},my:[],drag:null,op:{}};
-const LIB_OPEN0={'p:Instruments':1,'s:my':1};
+const LIB_OPEN0={'p:Instruments':1,'p:vst':1,'s:my':1};
 try{const o=JSON.parse(localStorage.getItem('loopstudio.lib')||'{}');LIB.open=!!o.open;LIB.tab=o.tab==='samp'||o.tab==='proj'?o.tab:'plug';LIB.op=o.op||{};LIB.my=JSON.parse(localStorage.getItem('loopstudio.libsmp')||'[]')}catch(e){}
 const libSave=()=>{try{localStorage.setItem('loopstudio.lib',JSON.stringify({open:LIB.open,tab:LIB.tab,op:LIB.op}));localStorage.setItem('loopstudio.libsmp',JSON.stringify(LIB.my))}catch(e){}};
 const LIB_INST=[['Instruments',['ls','wt','acid','synth','bass','pad','keys','drums','kick','kb','hard']],['Tools',['sfx','slicer','audio']]];
@@ -11207,7 +11268,11 @@ function libRender(){
     LIB_INST.forEach(([g,list])=>{const rows=list.filter(k=>TYPES[k]&&libMatch(TYPES[k],LIB_IINFO[k])).map(k=>libRow('inst',k,LIB_COL[k]||'var(--accent)',TYPES[k][0],TYPES[k],LIB_IINFO[k],'<button class="mini" data-a="add" title="Add as a new track">＋</button>'));if(rows.length){any=true;h+=libSec('p:'+g,g,rows.length,'',rows.join(''))}});
     LIB_FX.forEach(([g,list])=>{const rows=list.filter(k=>FX_DEFS[k]&&libMatch(FX_DEFS[k].name,LIB_FINFO[k])).map(k=>libRow('fx',k,'#8aa0b8',FX_DEFS[k].name[0],FX_DEFS[k].name,LIB_FINFO[k],'<button class="mini" data-a="add" title="Add to the selected track as an insert">＋</button>'));if(rows.length){any=true;h+=libSec('p:fx:'+g,'Effects · '+g,rows.length,'',rows.join(''))}});
     if(!any)h+='<div class="lnone">Nothing matches.</div>';
-    h+=libSec('p:vst','VST3 plugins',0,'','<div class="lnote">Third-party VST3 plugins will appear here once the desktop app can host them (each in its own process, like Bitwig). Until then Cosmix and Key Harmonizer are built in, and their VST3 files from the build page work in other DAWs.</div><div class="lnote">Double-click a plugin or drag it: instruments make a new track, effects go on the track you drop them on (or the selected one).</div>');
+    if(EB.plugOk()){
+      const pl=(EB.plugs.list||[]).filter(q=>libMatch(q.name,q.vendor));
+      const rows=pl.map(q=>libRow(q.inst?'inst':'fx','vst:'+q.id,q.inst?'#ffb02e':'#8aa0b8',q.name[0]||'V',q.name,(q.vendor?q.vendor+' · ':'')+(q.inst?'Instrument':'Effect'),'<button class="mini" data-a="add" title="'+(q.inst?'Add as a new track':'Add to the selected track as an insert')+'">＋</button>'));
+      h+=libSec('p:vst','VST3 plugins',pl.length,'<button class="mini" data-a="scan" title="Look for VST3 plug-ins again">'+(EB.plugs.scanning?'Scanning…':'Scan')+'</button>',(rows.join('')||'<div class="lnone">'+(EB.plugs.scanning?'Scanning…':(EB.plugs.list.length?'Nothing matches.':'No VST3 plug-ins found. Install them in the standard VST3 folder and press Scan.'))+'</div>')+'<div class="lnote">Double-click a plug-in: instruments make a new track (its window opens from the track), effects go on the selected track. They run inside the engine of this app.</div>');
+    }else h+=libSec('p:vst','VST3 plugins',0,'','<div class="lnote">'+(EB.avail()?'Third-party VST3 plug-ins (Serum, an EQ…) appear here when the engine runs (press play once), or after updating the engine.':'Third-party VST3 plug-ins work in the Windows and Mac app. Cosmix and Key Harmonizer are built in, and their VST3 files from the build page work in other DAWs.')+'</div>');
   }else if(LIB.tab==='samp'){
     const kicks=KICK_PACK.filter(it=>libMatch('zaag kick '+it.n,it.key));
     h+=libSec('s:kicks','Kicks · Zaag pack',kicks.length,'',kicks.map(it=>libRow('kick',it.n,'#ff3df0','K','Zaag Kick '+String(it.n).padStart(2,'0'),'Key '+it.key,'<button class="mini" data-a="add" title="Add to the project at the playhead">＋</button>')).join('')||'<div class="lnone">Nothing matches.</div>');
@@ -11260,6 +11325,13 @@ async function libImport(files){
 async function libToSlicer(id){const bytes=await idbGet('lib'+id),m=LIB.my.find(x=>String(x.id)===String(id));if(!bytes||!m)return;loadSampleFile(new File([bytes],m.name+'.wav'))}
 /* plugins: instruments make a track, effects go on a track */
 function libAdd(k,id,track){
+  const vq=String(id).startsWith('vst:')?EB.plugById(String(id).slice(4)):null;
+  if(String(id).startsWith('vst:')&&!vq)return toast('That plug-in is not in the list. Scan again');
+  if(k==='inst'&&vq){addTrack('vsti',vq);toast('Added '+vq.name+' as a track');return}
+  if(k==='fx'&&vq){
+    const t=track||(S.selBus>0?S.buses.find(b=>b.id===S.selBus):S.selBus===-1?MASTER:selTrackObj());
+    if(!t)return toast('Select a track first, or drop the effect on one');
+    addInsert(t,'vst',true,vq);toast(vq.name+' added to '+insName(t));return}
   if(k==='inst'){addTrack(id);toast('Added a '+TYPES[id]+' track');return}
   if(k==='fx'){
     const t=track||(S.selBus>0?S.buses.find(b=>b.id===S.selBus):S.selBus===-1?MASTER:selTrackObj());
@@ -11274,6 +11346,7 @@ function libBind(){
     const a=e.target.closest('[data-a]'),row=e.target.closest('.lbr'),sec=!a&&e.target.closest('[data-sec]');
     if(sec){const k=sec.dataset.sec;if(!LIB.q){LIB.op[k]=!libIsOpen(k);libSave();libRender()}return}
     if(a&&a.dataset.a==='close'){libToggle(false);return}
+    if(a&&a.dataset.a==='scan'){EB.plugScan();return}
     if(a&&a.dataset.a==='imp'){const i=document.createElement('input');i.type='file';i.multiple=true;i.accept='audio/*,.wav,.mp3,.ogg,.flac,.m4a';i.onchange=()=>libImport([...i.files]);i.click();return}
     if(!row)return;const k=row.dataset.k,id=row.dataset.id;
     if(a){const w=a.dataset.a;

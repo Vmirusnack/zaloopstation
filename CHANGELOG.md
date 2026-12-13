@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.24 (2026-12-13)
+
+### Third-party VST3 plug-ins in the app (stage 2: Library, tracks, inserts, project)
+- **Library → Plugins → VST3 plugins** lists what the engine found on this computer (Serum, EQs…), with a **Scan** button. Double-click a plug-in: an instrument makes a new **VST3 Instrument** track, an effect goes on the selected track as an insert (or on the strip you drop it on).
+- Plug-ins also appear in the **＋ add track** menu and in every **＋ insert** menu (tracks, buses, master).
+- **Open plug-in window** is in the track inspector and in the insert's panel (click the insert). The plug-in's own window opens from the engine. Its state (presets, knob positions) is read back while the window is open and when it is closed, and **saved in the project**, so a song opens with the same sound.
+- A plug-in that is not installed on this computer plays silence (instrument) or passes the sound through (effect); the panel says so.
+- The plug-ins run inside the engine of the Windows and Mac app (needs engine 1.2.23). In the browser, on Android and in the page's export (WAV/MP3) a VST3 insert passes the sound through and a VST3 instrument is silent for now. Plug-in latency compensation and running each plug-in in its own process come later.
+
 ## 1.2.23 (2026-12-13)
 
 ### Third-party VST3 plug-ins in the desktop engine (stage 1: the engine side)
