@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.26 (2026-12-14)
+
+### Fix: level meters of the tracks and the master did not move for tracks played by the native engine
+- **The cause.** The meters next to the faders listen to the page's own audio. A Cosmix track (and every track the native engine plays: kicks, synths, Kick Builder…) does not pass through the page, so its meter and the master meter stayed dark. They only moved after Freeze or a render, because then the page played the sound.
+- **Now** the engine reports the level of every track and of the master about 30 times a second, and the meters use it (when the page also plays something, the two are added as power). A meter whose engine messages stop falls back to the page's reading.
+- Not yet done: the loudness (LUFS) readout of the master and the meters of buses still read the page only.
+
 ## 1.2.25 (2026-12-14)
 
 ### Fix: the export and the bounce were mono and distorted

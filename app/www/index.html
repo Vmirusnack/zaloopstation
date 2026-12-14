@@ -1767,7 +1767,7 @@ function renderMixer(){
       ${S.buses.map(b=>`<div class="sendrow">${esc(b.name)}<input type="range" data-send="${b.id}" min="0" max="1" step=".01" value="${(t.sends&&t.sends[b.id])||0}"></div>`).join('')}
       <div class="db">${fdb(t.vol)}</div>`;
     fillInserts(s.querySelector('.ins'),t);
-    const fad=s.querySelector('.fad');fad.appendChild(mkMeter(()=>t.ch&&t.ch.vol));
+    const fad=s.querySelector('.fad');fad.appendChild(mkMeter(()=>t.ch&&t.ch.vol,{tr:t}));
     s.addEventListener('mousedown',()=>{if(S.selTrack!==t.id||S.selBus)selectTrack(t.id)});
     const [pan,vf]=s.querySelectorAll('input'),[bm,bs]=s.querySelectorAll('.mini');
     pan.oninput=()=>{t.pan=+pan.value;autoTouch(t,'pan',t.pan);applyMix();syncVol(t,s)};vf.oninput=()=>{t.vol=+vf.value;autoTouch(t,'vol',t.vol);applyMix();syncVol(t,s)};pan.onchange=()=>autoRelease(t,'pan');vf.onchange=()=>autoRelease(t,'vol');
@@ -1780,7 +1780,7 @@ function renderMixer(){
   if(S.mixView==='all')S.buses.forEach(b=>box.appendChild(busStrip(b,mkMeter)));
   const m=document.createElement('div');m.className='strip-ch'+(S.selBus===-1?' sel':'');m.dataset.master='1';m.addEventListener('mousedown',()=>{if(S.selBus!==-1)selectBus(-1)});m.innerHTML=`<div class="name" style="background:${TH.text};color:${TH.light?'#fff':'rgba(0,0,0,.8)'}">Master</div><div class="grm" title="Gain reduction of the glue compressor and the master inserts"><i></i></div><div class="ins" data-ins="master"></div><div class="btns grp" style="height:22px"><button class="mini${S.dim?' on':''}" id="mDim" title="Dim: lowers the output by 20 dB. Not included in Bounce">Dim</button><button class="mini${S.noGlue?'':' on'}" id="mGlue" title="Glue compressor on the master bus (gentle 3:1). Switch it off for hard styles, where the master Clipper and Limiter do the job">Glue</button></div>
     <div class="fad"><input class="vf" type="range" min="0" max="1" step=".005" value="${S.master}" aria-label="Master volume"></div><div class="mlu" id="mLu" title="Loudness of the master output. Short-term (3 s) and momentary (0.4 s) in LUFS. Streaming is about -14; hard dance is usually mastered much louder"><div class="r"><small>S</small><b id="mLuS">–∞</b></div><div class="r"><small>M</small><b id="mLuM">–∞</b></div><span class="lu"><i id="mLuB"></i></span><em>LUFS</em></div><div class="db">${fdb(S.master)}</div>`;
-  fillInserts(m.querySelector('.ins'),MASTER);m.querySelector('.fad').appendChild(mkMeter(()=>masterAn,{wide:true}));grs.push({el:m.querySelector('.grm i'),get:masterGR});m.querySelector('#mGlue').onclick=e=>{e.stopPropagation();pushUndo();S.noGlue=!S.noGlue;e.currentTarget.classList.toggle('on',!S.noGlue);applyGlue();changed()};m.querySelector('#mDim').onclick=e=>{e.stopPropagation();S.dim=!S.dim;e.currentTarget.classList.toggle('on',S.dim);if(ac)applyMix()};
+  fillInserts(m.querySelector('.ins'),MASTER);m.querySelector('.fad').appendChild(mkMeter(()=>masterAn,{wide:true,master:true}));grs.push({el:m.querySelector('.grm i'),get:masterGR});m.querySelector('#mGlue').onclick=e=>{e.stopPropagation();pushUndo();S.noGlue=!S.noGlue;e.currentTarget.classList.toggle('on',!S.noGlue);applyGlue();changed()};m.querySelector('#mDim').onclick=e=>{e.stopPropagation();S.dim=!S.dim;e.currentTarget.classList.toggle('on',S.dim);if(ac)applyMix()};
   m.querySelector('.vf').oninput=e=>{S.master=+e.target.value;$('masterVol').value=S.master;if(ac)applyMix();m.querySelector('.db').textContent=fdb(S.master)};
   box.appendChild(m);
 }
@@ -9489,9 +9489,10 @@ function mtTap(node){   // a pair of analysers listening to the left and right c
   return t;
 }
 const mtState=()=>({db:-120,pk:-120,pkT:0,clip:false});
-function mtRead(ch,an,dt){
+function mtRead(ch,an,dt,ext){
   let pv=0;
   if(an){const b=an._mb||(an._mb=new Float32Array(an.fftSize));an.getFloatTimeDomainData(b);for(let i=0;i<b.length;i++){const v=b[i]<0?-b[i]:b[i];if(v>pv)pv=v}}
+  if(ext>0)pv=pv>0?Math.sqrt(pv*pv+ext*ext):ext;   // what the native engine plays (it does not pass through the page's analysers)
   const db=pv>1e-5?20*Math.log10(pv):-120,now=performance.now();
   ch.db=db>ch.db?db:Math.max(db,ch.db-MT_FALL*dt);
   if(db>=ch.pk){ch.pk=db;ch.pkT=now}else if(now-ch.pkT>1400)ch.pk=Math.max(ch.db,ch.pk-24*dt);
@@ -9502,7 +9503,7 @@ function mkLvMeter(node,o){
   const w=document.createElement('div');w.className='mtw'+(o.wide?' wide':'')+(o.horiz?' h':'');
   const cv=document.createElement('canvas'),pk=document.createElement('div');pk.className='mtp';pk.textContent='–∞';
   w.append(cv,pk);
-  const m={cv,pk,tap:()=>mtTap(node()),horiz:!!o.horiz,scale:!!o.wide||!!o.horiz,L:mtState(),R:mtState(),sig:''};
+  const m={cv,pk,tr:o.tr||null,master:!!o.master,tap:()=>mtTap(node()),horiz:!!o.horiz,scale:!!o.wide||!!o.horiz,L:mtState(),R:mtState(),sig:''};
   w.title='Level meter (peak, with hold and clip lamp). Click to reset the peak and clip. Right-click to change the style';
   w.onclick=e=>{e.stopPropagation();mtReset(m)};
   w.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();mtNextSkin()};
@@ -9558,7 +9559,8 @@ function mtDraw(m){
 }
 function mtUpdate(m,dt){
   const cv=m.cv;if(!cv.clientWidth)return;
-  const tp=m.tap();mtRead(m.L,tp&&tp[0],dt);mtRead(m.R,tp&&tp[1],dt);
+  const tp=m.tap(),ep=typeof EB==='undefined'?null:m.master?EB.mPk():m.tr&&EB.inProject(m.tr)?EB.tPk(m.tr.id):null;   // the engine part loads after the meters
+  mtRead(m.L,tp&&tp[0],dt,ep?ep[0]:0);mtRead(m.R,tp&&tp[1],dt,ep?ep[1]:0);
   const q=c=>Math.round(c.db*2)+'/'+Math.round(c.pk*2)+(c.clip?'c':'');
   const sig=mtSkinId()+cv.clientWidth+'x'+cv.clientHeight+q(m.L)+q(m.R);
   if(sig!==m.sig){m.sig=sig;mtDraw(m)}
@@ -9573,7 +9575,7 @@ function updateMeters(){
   lufsFrame();updateGR();
 }
 function initMeters(){
-  const host=$('mMeter');if(host){host.innerHTML='';mtMain=mkLvMeter(()=>masterAn,{horiz:true});host.appendChild(mtMain.el)}
+  const host=$('mMeter');if(host){host.innerHTML='';mtMain=mkLvMeter(()=>masterAn,{horiz:true,master:true});host.appendChild(mtMain.el)}
   const sel=$('mtSkin');if(sel){sel.innerHTML=MT_ORDER.map(k=>`<option value="${k}">${MT_SKINS[k].name}</option>`).join('');sel.value=mtSkinId();sel.onchange=()=>mtSetSkin(sel.value)}
 }
 /* ============ Wiring ============ */
@@ -10480,8 +10482,13 @@ EB.probeSet=w=>{
 EB.probeOff=()=>{if(EB.probeKey){EB.probeKey='';EB.pr=null;if(EB.ready())EB.send({cmd:'probe',kind:0,id:0,fx:0})}};
 EB.probeF32=b=>{try{const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new Float32Array(u.buffer,0,u.length>>2)}catch(e){return null}};
 EB.probeFresh=()=>!!(EB.pr&&EB.playing&&performance.now()-EB.pr.t<400);
+EB.pkAt=0;EB.tpk={};EB.trkOrder=[];EB.mpk=[0,0];
+// the levels the engine measured (about 30 times a second), for the meters of the strips and of the master; they go stale when the messages stop
+EB.tPk=id=>{if(!EB.ready()||performance.now()-EB.pkAt>200)return null;const v=EB.tpk[id]||0;return [v,v]};
+EB.mPk=()=>(!EB.ready()||performance.now()-EB.pkAt>200)?null:EB.mpk;
 EB.build=()=>{
   const anySolo=S.tracks.some(t=>t.solo);
+  EB.trkOrder=S.tracks.filter(EB.inProject).map(t=>t.id);
   const tracks=S.tracks.filter(EB.inProject).map(t=>{
     const notes=[];
     (LAUNCH.st[t.id]?[]:t.regions).forEach(r=>{if(r.clip||r.mute)return;midiEvents(t,r).forEach(e=>notes.push([e.p,+e.abs.toFixed(4),+Math.max(.02,e.dur).toFixed(4),+(e.v/127).toFixed(3)]))});
@@ -10538,7 +10545,8 @@ EB.msg=m=>{
   if(m.t==='hello'){const first=!EB.info;EB.info=m;EB.unlazy();EB.on=true;EB.err='';EB.last='';EB.tbSent=['','','',''];EB.wtSent={};EB.smpSent={};EB.kbSent={};EB.plugLoaded={};EB.plugErr={};EB.plugWant=null;if(m.vst)EB.send({cmd:'plugscan'});EB.syncTables();EB.flush(true);EB.paint();
     if(first&&EB.useAll){try{toast('Native audio engine is on ('+(m.device||'default output')+')')}catch(e){}}
     if(S.playing&&S.tracks.some(t=>t.type==='ls'))EB.startPlay()}
-  else if(m.t==='state'){EB.playing=!!m.playing;if(m.probe&&EB.probeKey){const l=EB.probeF32(m.probe.l),r=EB.probeF32(m.probe.r);if(l&&r)EB.pr={l,r,ip:+m.probe.ip||0,op:+m.probe.op||0,t:performance.now()}}const p=m.master||[0,0];EB.peak=Math.max(p[0]||0,p[1]||0);EB.peakMax=Math.max(EB.peakMax||0,EB.peak);EB.paintMeter()}
+  else if(m.t==='state'){EB.playing=!!m.playing;if(m.probe&&EB.probeKey){const l=EB.probeF32(m.probe.l),r=EB.probeF32(m.probe.r);if(l&&r)EB.pr={l,r,ip:+m.probe.ip||0,op:+m.probe.op||0,t:performance.now()}}EB.pkAt=performance.now();EB.mpk=[+(m.master&&m.master[0])||0,+(m.master&&m.master[1])||0];if(m.tracks){const tp={};m.tracks.forEach((v,i)=>{const id=EB.trkOrder[i];if(id!=null)tp[id]=+v||0});EB.tpk=tp}
+    const p=m.master||[0,0];EB.peak=Math.max(p[0]||0,p[1]||0);EB.peakMax=Math.max(EB.peakMax||0,EB.peak);EB.paintMeter()}
   else if(m.t==='plugins'){EB.plugs={list:(m.list||[]).filter(x=>x&&x.id),scanning:!!m.scanning};EB.plugRefresh();try{renderAll()}catch(e){}}
   else if(m.t==='plugloaded'){EB.plugLoaded[m.key]={name:m.name,latency:m.latency|0};delete EB.plugErr[m.key];if(EB.plugWant===m.key){EB.plugWant=null;EB.send({cmd:'plugeditor',key:m.key})}}
   else if(m.t==='plugerror'){EB.plugErr[m.key]=String(m.error||'error');if(EB.plugWant===m.key)EB.plugWant=null;try{toast('VST3: '+EB.plugErr[m.key])}catch(e){}}
