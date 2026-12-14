@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.27 (2026-12-14)
+
+### CPU meter, loudness and bus meters for the native engine
+- **CPU indicator** in the top bar (when the native engine runs): `CPU 42%` is the busiest audio callback as a share of the time the buffer lasts (over 100% means dropouts), and next to it one bar per engine thread: the audio thread first, then the worker threads that share the tracks between the CPU cores. The tooltip lists each thread in percent. Green below 60%, amber below 85%, red above.
+- **Loudness (LUFS)** of the master now works with the native engine: the engine measures the K-weighted level of its own master (ITU-R BS.1770) and the page turns it into momentary and short-term LUFS (a full-scale 997 Hz stereo sine reads 0.0 LUFS in the engine test).
+- **Bus meters** show the levels of the buses that the engine mixes.
+- Engine: new `ks` (K-weighted mean square), `buses` and `cpu` fields in the state message, on the desktop and the Android engine.
+- The bars show engine threads, not the physical cores of the computer: the operating system decides which core runs a thread.
+
 ## 1.2.26 (2026-12-14)
 
 ### Fix: level meters of the tracks and the master did not move for tracks played by the native engine

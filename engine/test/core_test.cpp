@@ -230,5 +230,30 @@ int main (int argc, char** argv)
         std::vector<float> L, R; le::renderOffline (p, sr, 256, 6.0, L, R); writeWav (argv[1], L, R, (int) sr); std::printf ("wrote %s\n", argv[1]);
     }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
+    // K-weighted loudness of the master (BS.1770) and the bus peaks that the page's meters use
+    {
+        le::KWeight kw; kw.prepare (sr); double acc = 0; const int n = (int) sr * 2;
+        for (int i = 0; i < n; ++i) { const double x = std::sin (2.0 * 3.14159265358979 * 997.0 * i / sr); const double a = kw.run (0, x), b = kw.run (1, x); if (i > (int) sr / 2) acc += a * a + b * b; }
+        const double ms = acc / (n - (int) sr / 2 - 1), lufs = -0.691 + 10.0 * std::log10 (ms);
+        std::printf ("      full-scale 997 Hz stereo sine reads %.3f LUFS\n", lufs);
+        CHECK (std::fabs (lufs) < 0.1, "a full-scale 997 Hz stereo sine reads 0 LUFS");
+
+        le::Project p; p.bpm = 120; p.tracks.push_back (synthTrack (1, 57, 0.0, 1.0)); le::Bus b; b.id = 7; p.buses.push_back (b); p.tracks[0].sends.push_back ({ 7, 0.5f });
+        le::Renderer r; r.prepare (sr, 256); r.setProject (p); r.play(); std::vector<float> L (256), R (256);
+        for (int i = 0; i < 80; ++i) r.process (L.data(), R.data(), 256);
+        const double kms = r.readKms(); float ml = 0, mr = 0; r.readMaster (ml, mr);
+        CHECK (r.busCount() == 1, "the renderer counts its buses");
+        CHECK (kms > 1e-5 && ml > 1e-4, "the master reports a K-weighted level and a peak");
+        CHECK (r.readBusPeak (0) > 1e-5, "a bus that gets a send reports a peak");
+        CHECK (r.readKms() == 0.0, "reading the loudness clears it");
+        float dsp = 0, cores[17] {}; int nc = r.readLoad (dsp, cores, 17);
+        CHECK (nc == 1 && dsp > 0 && cores[0] > 0, "the load report has the audio thread and a DSP share");
+        le::Project q; q.bpm = 120; for (int k = 0; k < 6; ++k) q.tracks.push_back (synthTrack (1 + k, 57 + k, 0.0, 1.0));
+        le::Renderer r2; r2.setThreads (2); r2.prepare (sr, 256); r2.setProject (q); r2.play(); r2.readLoad (dsp, cores, 17);
+        for (int i = 0; i < 200; ++i) r2.process (L.data(), R.data(), 256);
+        nc = r2.readLoad (dsp, cores, 17);
+        std::printf ("      load: dsp %.3f, audio thread %.3f, workers %.3f %.3f\n", dsp, cores[0], nc > 1 ? cores[1] : -1.f, nc > 2 ? cores[2] : -1.f);
+        CHECK (nc == 3 && cores[1] + cores[2] > 0, "two workers report their own load");
+    }
     return fails ? 1 : 0;
 }

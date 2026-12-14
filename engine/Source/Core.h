@@ -54,7 +54,7 @@ public:
         stop();
         if (n <= 0) return;
         quit.store (false);
-        for (int i = 0; i < n; ++i) th.emplace_back ([this] { if (workerInit) workerInit(); loop(); });
+        for (int i = 0; i < n; ++i) th.emplace_back ([this, i] { if (workerInit) workerInit(); loop (i); });
     }
     void stop()
     {
@@ -66,6 +66,8 @@ public:
         th.clear();
     }
     int size() const { return (int) th.size(); }
+    // nanoseconds a thread spent inside tasks since the last call (slot 0..size()-1 = the workers, size() = the thread that calls run)
+    int64_t takeBusy (int slot) { return slot >= 0 && slot < 17 ? busy[slot].exchange (0) : 0; }
 
     template <class F> void run (int count, F& f)
     {
@@ -77,13 +79,13 @@ public:
         remaining.store (count, std::memory_order_relaxed);
         ticket.store ((uint64_t) g << 32, std::memory_order_release);                       // open: tasks 0, 1, 2 ... can be claimed
         if (sleepers.load() > 0) { { std::lock_guard<std::mutex> lk (m); } cv.notify_all(); }
-        work (g);
+        work (g, (int) th.size());
         for (int spin = 0; remaining.load (std::memory_order_acquire) > 0; ++spin) { if (spin < 2000) cpuRelax(); else std::this_thread::yield(); }
     }
 
 private:
     static constexpr uint32_t kClosed = 0xFFFFFFFFu;
-    void work (unsigned g)
+    void work (unsigned g, int slot)
     {
         for (;;)
         {
@@ -94,10 +96,14 @@ private:
             if ((int) idx >= cnt.load (std::memory_order_relaxed)) return;
             auto f = fn.load (std::memory_order_relaxed); void* c = ctx.load (std::memory_order_relaxed);
             if (ticket.compare_exchange_weak (t, t + 1, std::memory_order_acq_rel, std::memory_order_acquire))
-            { f (c, (int) idx); remaining.fetch_sub (1, std::memory_order_acq_rel); }
+            {
+                const auto t0 = std::chrono::steady_clock::now(); f (c, (int) idx);
+                busy[slot].fetch_add (std::chrono::duration_cast<std::chrono::nanoseconds> (std::chrono::steady_clock::now() - t0).count(), std::memory_order_relaxed);
+                remaining.fetch_sub (1, std::memory_order_acq_rel);
+            }
         }
     }
-    void loop()
+    void loop (int slot)
     {
         unsigned seen = (unsigned) (ticket.load() >> 32);
         for (;;)
@@ -119,14 +125,14 @@ private:
                     spins = 0;
                 }
             }
-            seen = g; work (g);
+            seen = g; work (g, slot);
         }
     }
     std::vector<std::thread> th;
     std::atomic<uint64_t> ticket { 0 };                 // high 32 bits: job number, low 32 bits: next task (kClosed while being set up)
     std::atomic<int> cnt { 0 }, remaining { 0 }, sleepers { 0 };
     std::atomic<void (*) (void*, int)> fn { nullptr }; std::atomic<void*> ctx { nullptr };
-    std::atomic<bool> quit { false };
+    std::atomic<bool> quit { false }; std::atomic<int64_t> busy[17] {};
     std::mutex m; std::condition_variable cv;
     unsigned genCtr = 0;
 };
@@ -224,6 +230,30 @@ inline bool setSynthParam (ls::P& p, const std::string& id, float v)
     return true;
 }
 
+// K-weighting of ITU-R BS.1770 (a high shelf and a high pass) for the loudness readout of the master
+struct KWeight
+{
+    double b[2][3] {}, a[2][2] {}, z[2][2][2] {};
+    void prepare (double fs)
+    {
+        double K = std::tan (3.14159265358979323846 * 1681.974450955533 / fs), Q = 0.7071752369554196;
+        const double Vh = std::pow (10.0, 3.999843853973347 / 20.0), Vb = std::pow (Vh, 0.4996667741545416); double a0 = 1 + K / Q + K * K;
+        b[0][0] = (Vh + Vb * K / Q + K * K) / a0; b[0][1] = 2 * (K * K - Vh) / a0; b[0][2] = (Vh - Vb * K / Q + K * K) / a0; a[0][0] = 2 * (K * K - 1) / a0; a[0][1] = (1 - K / Q + K * K) / a0;
+        K = std::tan (3.14159265358979323846 * 38.13547087602444 / fs); Q = 0.5003270373238773; a0 = 1 + K / Q + K * K;
+        b[1][0] = 1; b[1][1] = -2; b[1][2] = 1; a[1][0] = 2 * (K * K - 1) / a0; a[1][1] = (1 - K / Q + K * K) / a0;
+        std::memset (z, 0, sizeof (z));
+    }
+    inline double run (int ch, double x)   // transposed direct form II
+    {
+        for (int s = 0; s < 2; ++s)
+        {
+            const double y = b[s][0] * x + z[s][ch][0];
+            z[s][ch][0] = b[s][1] * x - a[s][0] * y + z[s][ch][1]; z[s][ch][1] = b[s][2] * x - a[s][1] * y; x = y;
+        }
+        return x;
+    }
+};
+
 class Renderer
 {
 public:
@@ -241,7 +271,7 @@ public:
         sr = sampleRate; blockMax = std::max (1, maxBlock);
         accL.assign ((size_t) blockMax, 0.0); accR.assign ((size_t) blockMax, 0.0);
         pdcL.assign ((size_t) kMaxTracks * (size_t) blockMax, 0.0f); pdcR.assign ((size_t) kMaxTracks * (size_t) blockMax, 0.0f);
-        smoothCoef = 1.0 - std::exp (-1.0 / (0.004 * sr));
+        smoothCoef = 1.0 - std::exp (-1.0 / (0.004 * sr)); kw.prepare (sr);
         std::lock_guard<std::mutex> lk (mtx);
         pool.clear(); busPool.clear(); fxPool.clear(); plan.store (nullptr); plans.clear(); cur = nullptr;
     }
@@ -401,6 +431,21 @@ public:
     bool playing() const { return isPlaying.load(); }
     // peak since the last call (0..), per track index of the current project; index -1 = master (L/R in a, b)
     void readMaster (float& l, float& r) { l = mPeakL.exchange (0.0f); r = mPeakR.exchange (0.0f); }
+    // the K-weighted mean square (left plus right) of the master since the last call: the page turns it into momentary and short-term LUFS
+    double readKms() { const double s = kSum.exchange (0.0); const int64_t c = kCnt.exchange (0); return c > 0 ? s / (double) c : 0.0; }
+    float readBusPeak (int idx) { return idx >= 0 && idx < kMaxBuses ? bPeak[idx].exchange (0.0f) : 0.0f; }
+    int busCount() const { return nBus.load(); }
+    // the load of the engine since the last call: dsp = the worst callback time as a share of the time the buffer lasts; cores[0] = the audio thread (the whole callback),
+    // cores[1..] = the worker threads (time inside track tasks), each as a share of the time that passed. Returns the number of entries.
+    int readLoad (float& dsp, float* cores, int maxCores)
+    {
+        const auto now = std::chrono::steady_clock::now(); const double wall = std::max (1.0, (double) std::chrono::duration_cast<std::chrono::nanoseconds> (now - loadAt).count()); loadAt = now;
+        dsp = dspPeak.exchange (0.0f); int k = 0;
+        if (k < maxCores) cores[k++] = (float) std::min (1.0, (double) procNs.exchange (0) / wall);
+        for (int i = 0; i < workers.size() && k < maxCores; ++i) cores[k++] = (float) std::min (1.0, (double) workers.takeBusy (i) / wall);
+        workers.takeBusy (workers.size());
+        return k;
+    }
     // live view of one effect for the page: kind 1 = track, 2 = bus, 3 = master, id = its id, fx = the index of the insert; kind 0 switches it off
     void setProbe (int kind, int id, int fx)
     {
@@ -420,13 +465,17 @@ public:
     // ---- audio thread --------------------------------------------------------------------------------------------
     void process (float* L, float* R, int n)
     {
+        struct Timer { Renderer& r; std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now(); int n;
+            ~Timer() { const double ns = (double) std::chrono::duration_cast<std::chrono::nanoseconds> (std::chrono::steady_clock::now() - t0).count();
+                       r.procNs.store (r.procNs.load (std::memory_order_relaxed) + (int64_t) ns, std::memory_order_relaxed);
+                       const float share = (float) (ns / (1.0e9 * (double) n / std::max (1.0, r.sr))); if (share > r.dspPeak.load (std::memory_order_relaxed)) r.dspPeak.store (share, std::memory_order_relaxed); } } timer { *this, std::chrono::steady_clock::now(), std::max (1, n) };
         n = std::min (n, blockMax);
         std::fill (accL.begin(), accL.begin() + n, 0.0); std::fill (accR.begin(), accR.begin() + n, 0.0);
         const Plan* pl = plan.load (std::memory_order_acquire);
         if (pl != cur)
         {
             if (cur != nullptr && pl != nullptr && cur->spb != pl->spb) pos = (int64_t) std::llround ((double) pos / cur->spb * pl->spb);
-            cur = pl; for (auto& s : sm) s = {}; for (auto* b : pl->brt) b->sm = {};
+            cur = pl; nBus.store ((int) pl->brt.size()); for (auto& s : sm) s = {}; for (auto* b : pl->brt) b->sm = {};
             for (int i = 0; i < kMaxTracks; ++i) { order[i] = i; cost[i] = 0.0f; }
         }
         if (cur == nullptr) { std::memset (L, 0, sizeof (float) * (size_t) n); std::memset (R, 0, sizeof (float) * (size_t) n); return; }
@@ -468,7 +517,7 @@ public:
         // buses: inserts, fader and pan, then into the master mix
         for (size_t bi = 0; bi < P.brt.size(); ++bi)
         {
-            BusRt& b = *P.brt[bi]; const Bus& bs = P.proj.buses[bi];
+            BusRt& b = *P.brt[bi]; const Bus& bs = P.proj.buses[bi]; float bpk = 0;
             for (int i = 0; i < n; ++i) { b.fl[(size_t) i] = (float) b.l[(size_t) i]; b.fr[(size_t) i] = (float) b.r[(size_t) i]; }
             float bg = bs.gain, bp = bs.pan;
             if (playingA) for (const auto& ln : bs.lanes) { if (ln.pts.empty()) continue; const float x = laneAt (ln, blockBeat); if (ln.kind == 0) bg = x; else if (ln.kind == 1) bp = x; }
@@ -479,7 +528,9 @@ public:
             {
                 b.sm.gl += (tgl - b.sm.gl) * smoothCoef; b.sm.gr += (tgr - b.sm.gr) * smoothCoef;
                 accL[(size_t) i] += b.fl[(size_t) i] * b.sm.gl; accR[(size_t) i] += b.fr[(size_t) i] * b.sm.gr;
+                bpk = std::max (bpk, (float) std::max (std::fabs (b.fl[(size_t) i] * b.sm.gl), std::fabs (b.fr[(size_t) i] * b.sm.gr)));
             }
+            if (bi < (size_t) kMaxBuses) maxStore (bPeak[bi], bpk);
         }
 
         // master fader, then the master inserts (the limiter normally sits last)
@@ -493,6 +544,7 @@ public:
         runChain (P.mfx, P.proj.masterFx, L, R, n, &P, &P.mkey, true, playingA ? &P.proj.masterLanes : nullptr, blockBeat);
         for (int i = 0; i < n; ++i) { pl_ = std::max (pl_, std::fabs (L[i])); pr_ = std::max (pr_, std::fabs (R[i])); }
         maxStore (mPeakL, pl_); maxStore (mPeakR, pr_);
+        { double ks = 0; for (int i = 0; i < n; ++i) { const double kl = kw.run (0, L[i]), kr = kw.run (1, R[i]); ks += kl * kl + kr * kr; } kSum.store (kSum.load (std::memory_order_relaxed) + ks, std::memory_order_relaxed); kCnt.store (kCnt.load (std::memory_order_relaxed) + n, std::memory_order_relaxed); }
         posBeats.store ((double) pos / P.spb);
     }
 
@@ -693,6 +745,7 @@ private:
     bool playingA = false; int64_t pos = 0;
     // meters
     std::atomic<float> tPeak[kMaxTracks] {}; std::atomic<float> mPeakL { 0 }, mPeakR { 0 };
+    std::atomic<float> bPeak[kMaxBuses] {}; std::atomic<int> nBus { 0 }; std::atomic<double> kSum { 0 }; std::atomic<int64_t> procNs { 0 }; std::atomic<float> dspPeak { 0 }; std::chrono::steady_clock::time_point loadAt = std::chrono::steady_clock::now(); std::atomic<int64_t> kCnt { 0 }; KWeight kw;
     // live notes
     LiveEv live[kLive]; std::atomic<unsigned> liveW { 0 }, liveR { 0 };
     // parallel rendering

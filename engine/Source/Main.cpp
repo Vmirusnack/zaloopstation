@@ -276,7 +276,12 @@ private:
                     lastState = now;
                     float ml = 0, mr = 0; app.renderer.readMaster (ml, mr);
                     juce::Array<juce::var> tr; for (int i = 0, nt = app.nTracks.load(); i < nt; ++i) tr.add ((double) app.renderer.readTrackPeak (i));
-                    juce::var st = obj ({ { "t", "state" }, { "playing", app.renderer.playing() }, { "pos", app.renderer.positionBeats() }, { "master", juce::Array<juce::var> { (double) ml, (double) mr } }, { "tracks", tr } });
+                    juce::Array<juce::var> bs; for (int i = 0, nb = app.renderer.busCount(); i < nb; ++i) bs.add ((double) app.renderer.readBusPeak (i));
+                    juce::var st = obj ({ { "t", "state" }, { "playing", app.renderer.playing() }, { "pos", app.renderer.positionBeats() }, { "master", juce::Array<juce::var> { (double) ml, (double) mr } }, { "tracks", tr }, { "ks", app.renderer.readKms() }, { "buses", bs } });
+                    {   // the load of the engine: the worst callback as a share of the buffer, and the audio thread and each worker thread as a share of the time
+                        float dsp = 0, cores[17] {}; const int nc = app.renderer.readLoad (dsp, cores, 17); juce::Array<juce::var> cv; for (int i = 0; i < nc; ++i) cv.add ((double) cores[i]);
+                        st.getDynamicObject()->setProperty ("cpu", obj ({ { "dsp", (double) dsp }, { "cores", cv } }));
+                    }
                     {   // the watched insert (the page's Imager and Clipper windows): last 1024 output samples of L and R and the peaks going in and coming out
                         std::vector<float> pv; float ip = 0, op = 0;
                         if (app.renderer.readProbe (pv, 1024, ip, op))

@@ -65,6 +65,9 @@ button,input,select{font:inherit;color:inherit}
 .lcd input::-webkit-outer-spin-button,.lcd input::-webkit-inner-spin-button{-webkit-appearance:none}
 .lcd input:focus{color:var(--accent)}
 #master{display:flex;align-items:center;gap:8px}
+.cpuchip{display:inline-flex;align-items:center;gap:6px;font:11px 'IBM Plex Mono',monospace;color:var(--dim);cursor:default;white-space:nowrap}.cpuchip[hidden]{display:none}.cpuchip b{font-weight:500;min-width:50px;text-align:right}.cpuchip i{display:inline-flex;align-items:flex-end;gap:2px;height:16px;padding:1px 2px;border:1px solid var(--line,rgba(255,255,255,.14));border-radius:3px}.cpuchip i u{display:block;width:4px;min-height:1px;background:#7dff3a;border-radius:1px;text-decoration:none}.cpuchip i u.mid{background:#ffb21f}.cpuchip i u.hot{background:#ff4326}
+@media (max-width:1180px){.cpuchip i{display:none}}
+.phone .cpuchip i{display:none}
 .lufs{font:11px 'IBM Plex Mono',monospace;color:var(--dim);min-width:92px;text-align:right;white-space:nowrap}
 input[type=range]{accent-color:var(--accent);margin:0;cursor:pointer}
 #mMeter{width:112px;height:34px;flex:none}
@@ -910,6 +913,7 @@ body[data-style=bitwig] ::-webkit-scrollbar-thumb{border-radius:0;border-width:1
       <button class="tb" id="bStyle" title="Project style: Logic Pro or Bitwig">Logic Pro ▾</button>
       <button class="tb" id="bMidi" title="Connect a MIDI keyboard">MIDI</button>
       <button class="tb" id="bTyping" title="Musical Typing: play the selected instrument with the computer keyboard (Ctrl/Cmd+K)">Musical Typing</button>
+      <span id="cpuChip" class="cpuchip" hidden title="Load of the native engine"><b id="cpuTx">CPU –</b><i id="cpuBars"></i></span>
       <span id="lufs" class="lufs" title="Short-term loudness of the master output">S –∞ LUFS</span>
       <div id="master" title="Master volume"><input id="masterVol" type="range" min="0" max="1" step="0.005" value="0.8" style="width:84px" aria-label="Master volume"><div id="mMeter"></div></div>
       <button class="tb sq" id="bHelp" title="Shortcuts (?)">?</button>
@@ -3303,7 +3307,7 @@ function busStrip(b,mkMeter){
     <div class="btns grp"><button class="mini m${b.mute?' on':''}">M</button></div>
     <div class="fad"><input class="vf" type="range" min="0" max="1" step=".005" value="${b.vol}" aria-label="Volume ${esc(b.name)}"></div>
     <div class="sendrow" style="height:30px;justify-content:flex-end">Bus</div><div class="db">${fdb(b.vol)}</div>`;
-  fillInserts(s.querySelector('.ins'),b);s.querySelector('.fad').appendChild(mkMeter(()=>b.ch&&b.ch.vol));
+  fillInserts(s.querySelector('.ins'),b);s.querySelector('.fad').appendChild(mkMeter(()=>b.ch&&b.ch.vol,{bus:b}));
   s.addEventListener('mousedown',()=>{if(S.selBus!==b.id)selectBus(b.id)});
   const [pan,vf]=s.querySelectorAll('input');
   [pan,vf].forEach(i=>i.addEventListener('pointerdown',pushUndo));
@@ -3607,14 +3611,16 @@ function renderMasterInspector(box){
 }
 
 /* --- live loudness: K-weighted analysers on the master output --- */
-const LU={ring:[],tick:0,bl:null,br:null};
+const LU={ring:[],eng:[],tick:0,bl:null,br:null};
 const luFmt=v=>isFinite(v)?v.toFixed(1):'–∞';
 function lufsFrame(){
-  if(!kL||!kR)return;const n=kL.fftSize;if(!LU.bl||LU.bl.length!==n){LU.bl=new Float32Array(n);LU.br=new Float32Array(n)}
-  kL.getFloatTimeDomainData(LU.bl);kR.getFloatTimeDomainData(LU.br);let s=0;for(let i=0;i<n;i++)s+=LU.bl[i]*LU.bl[i]+LU.br[i]*LU.br[i];
+  let s=0,n=1;
+  if(kL&&kR){n=kL.fftSize;if(!LU.bl||LU.bl.length!==n){LU.bl=new Float32Array(n);LU.br=new Float32Array(n)}
+    kL.getFloatTimeDomainData(LU.bl);kR.getFloatTimeDomainData(LU.br);for(let i=0;i<n;i++)s+=LU.bl[i]*LU.bl[i]+LU.br[i]*LU.br[i]}
   const now=performance.now();LU.ring.push([now,s/n]);while(LU.ring.length&&now-LU.ring[0][0]>3000)LU.ring.shift();
+  while(LU.eng.length&&now-LU.eng[0][0]>3000)LU.eng.shift();   // the loudness the native engine measured on its own master (K-weighted), added to what the page plays
   if(++LU.tick%8)return;
-  const mean=ms=>{const r=LU.ring.filter(x=>now-x[0]<=ms);return r.length?r.reduce((a,x)=>a+x[1],0)/r.length:0};
+  const mean=ms=>{const r=LU.ring.filter(x=>now-x[0]<=ms),e=LU.eng.filter(x=>now-x[0]<=ms);return (r.length?r.reduce((a,x)=>a+x[1],0)/r.length:0)+(e.length?e.reduce((a,x)=>a+x[1],0)/e.length:0)};
   const lk=z=>z>1e-10?-0.691+10*Math.log10(z):-Infinity;
   const sv=lk(mean(3000)),mv=lk(mean(400));
   {const a=$('mLuS'),b=$('mLuM'),bar=$('mLuB');if(a){a.textContent=luFmt(sv);b.textContent=luFmt(mv);const z=!isFinite(sv)?'off':sv>-5?'hot':sv>-8?'loud':sv>-16?'ok':'low';a.parentNode.parentNode.dataset.z=z;bar.style.width=(isFinite(sv)?clamp((sv+36)/36,0,1)*100:0)+'%'}}
@@ -9503,7 +9509,7 @@ function mkLvMeter(node,o){
   const w=document.createElement('div');w.className='mtw'+(o.wide?' wide':'')+(o.horiz?' h':'');
   const cv=document.createElement('canvas'),pk=document.createElement('div');pk.className='mtp';pk.textContent='–∞';
   w.append(cv,pk);
-  const m={cv,pk,tr:o.tr||null,master:!!o.master,tap:()=>mtTap(node()),horiz:!!o.horiz,scale:!!o.wide||!!o.horiz,L:mtState(),R:mtState(),sig:''};
+  const m={cv,pk,tr:o.tr||null,bus:o.bus||null,master:!!o.master,tap:()=>mtTap(node()),horiz:!!o.horiz,scale:!!o.wide||!!o.horiz,L:mtState(),R:mtState(),sig:''};
   w.title='Level meter (peak, with hold and clip lamp). Click to reset the peak and clip. Right-click to change the style';
   w.onclick=e=>{e.stopPropagation();mtReset(m)};
   w.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();mtNextSkin()};
@@ -9559,7 +9565,7 @@ function mtDraw(m){
 }
 function mtUpdate(m,dt){
   const cv=m.cv;if(!cv.clientWidth)return;
-  const tp=m.tap(),ep=typeof EB==='undefined'?null:m.master?EB.mPk():m.tr&&EB.inProject(m.tr)?EB.tPk(m.tr.id):null;   // the engine part loads after the meters
+  const tp=m.tap(),ep=typeof EB==='undefined'?null:m.master?EB.mPk():m.tr&&EB.inProject(m.tr)?EB.tPk(m.tr.id):m.bus?EB.bPk(S.buses.indexOf(m.bus)):null;   // the engine part loads after the meters
   mtRead(m.L,tp&&tp[0],dt,ep?ep[0]:0);mtRead(m.R,tp&&tp[1],dt,ep?ep[1]:0);
   const q=c=>Math.round(c.db*2)+'/'+Math.round(c.pk*2)+(c.clip?'c':'');
   const sig=mtSkinId()+cv.clientWidth+'x'+cv.clientHeight+q(m.L)+q(m.R);
@@ -10482,9 +10488,29 @@ EB.probeSet=w=>{
 EB.probeOff=()=>{if(EB.probeKey){EB.probeKey='';EB.pr=null;if(EB.ready())EB.send({cmd:'probe',kind:0,id:0,fx:0})}};
 EB.probeF32=b=>{try{const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new Float32Array(u.buffer,0,u.length>>2)}catch(e){return null}};
 EB.probeFresh=()=>!!(EB.pr&&EB.playing&&performance.now()-EB.pr.t<400);
+/* the load of the native engine: the worst callback as a share of the buffer time, and the audio thread and every worker thread as a share of the time */
+EB.cpuAcc=null;EB.cpuAt=0;
+EB.cpuIn=c=>{
+  const a=EB.cpuAcc||(EB.cpuAcc={dsp:0,cores:[],n:0});a.dsp=Math.max(a.dsp,+c.dsp||0);
+  (c.cores||[]).forEach((v,i)=>{a.cores[i]=(a.cores[i]||0)+(+v||0)});a.n++;
+  const now=performance.now();if(now-EB.cpuAt<250)return;EB.cpuAt=now;
+  const cores=a.cores.map(v=>v/Math.max(1,a.n)),dsp=a.dsp;EB.cpuAcc=null;EB.cpu={dsp,cores};EB.cpuPaint();
+};
+EB.cpuPaint=()=>{
+  const chip=document.getElementById('cpuChip');if(!chip)return;
+  const on=EB.ready()&&EB.cpu;chip.hidden=!on;if(!on)return;
+  const {dsp,cores}=EB.cpu,tx=document.getElementById('cpuTx'),bars=document.getElementById('cpuBars');
+  tx.textContent='CPU '+Math.round(dsp*100)+'%';tx.style.color=dsp>.85?'#ff4326':dsp>.6?'#ffb21f':'';
+  while(bars.children.length>cores.length)bars.lastChild.remove();
+  while(bars.children.length<cores.length)bars.appendChild(document.createElement('u'));
+  cores.forEach((v,i)=>{const u=bars.children[i];u.style.height=Math.max(1,Math.round(Math.min(1,v)*14))+'px';u.className=v>.85?'hot':v>.6?'mid':''});
+  chip.title='Load of the native engine. CPU = the busiest audio callback as a share of the time the buffer lasts (over 100% means dropouts).\n'+cores.map((v,i)=>(i===0?'Audio thread':'Worker '+i)+': '+Math.round(v*100)+'%').join('\n')+'\nEach bar is one engine thread: the audio thread first, then the workers that share the tracks between the cores.';
+};
 EB.pkAt=0;EB.tpk={};EB.trkOrder=[];EB.mpk=[0,0];
 // the levels the engine measured (about 30 times a second), for the meters of the strips and of the master; they go stale when the messages stop
 EB.tPk=id=>{if(!EB.ready()||performance.now()-EB.pkAt>200)return null;const v=EB.tpk[id]||0;return [v,v]};
+EB.bPk=i=>{if(i<0||!EB.ready()||performance.now()-EB.pkAt>200)return null;const v=EB.bpk[i]||0;return [v,v]};
+EB.bpk=[];
 EB.mPk=()=>(!EB.ready()||performance.now()-EB.pkAt>200)?null:EB.mpk;
 EB.build=()=>{
   const anySolo=S.tracks.some(t=>t.solo);
@@ -10545,7 +10571,7 @@ EB.msg=m=>{
   if(m.t==='hello'){const first=!EB.info;EB.info=m;EB.unlazy();EB.on=true;EB.err='';EB.last='';EB.tbSent=['','','',''];EB.wtSent={};EB.smpSent={};EB.kbSent={};EB.plugLoaded={};EB.plugErr={};EB.plugWant=null;if(m.vst)EB.send({cmd:'plugscan'});EB.syncTables();EB.flush(true);EB.paint();
     if(first&&EB.useAll){try{toast('Native audio engine is on ('+(m.device||'default output')+')')}catch(e){}}
     if(S.playing&&S.tracks.some(t=>t.type==='ls'))EB.startPlay()}
-  else if(m.t==='state'){EB.playing=!!m.playing;if(m.probe&&EB.probeKey){const l=EB.probeF32(m.probe.l),r=EB.probeF32(m.probe.r);if(l&&r)EB.pr={l,r,ip:+m.probe.ip||0,op:+m.probe.op||0,t:performance.now()}}EB.pkAt=performance.now();EB.mpk=[+(m.master&&m.master[0])||0,+(m.master&&m.master[1])||0];if(m.tracks){const tp={};m.tracks.forEach((v,i)=>{const id=EB.trkOrder[i];if(id!=null)tp[id]=+v||0});EB.tpk=tp}
+  else if(m.t==='state'){EB.playing=!!m.playing;if(m.probe&&EB.probeKey){const l=EB.probeF32(m.probe.l),r=EB.probeF32(m.probe.r);if(l&&r)EB.pr={l,r,ip:+m.probe.ip||0,op:+m.probe.op||0,t:performance.now()}}EB.pkAt=performance.now();if(Array.isArray(m.buses))EB.bpk=m.buses.map(v=>+v||0);if(typeof m.ks==='number'&&m.ks>=0)LU.eng.push([performance.now(),m.ks]);if(m.cpu)EB.cpuIn(m.cpu);EB.mpk=[+(m.master&&m.master[0])||0,+(m.master&&m.master[1])||0];if(m.tracks){const tp={};m.tracks.forEach((v,i)=>{const id=EB.trkOrder[i];if(id!=null)tp[id]=+v||0});EB.tpk=tp}
     const p=m.master||[0,0];EB.peak=Math.max(p[0]||0,p[1]||0);EB.peakMax=Math.max(EB.peakMax||0,EB.peak);EB.paintMeter()}
   else if(m.t==='plugins'){EB.plugs={list:(m.list||[]).filter(x=>x&&x.id),scanning:!!m.scanning};EB.plugRefresh();try{renderAll()}catch(e){}}
   else if(m.t==='plugloaded'){EB.plugLoaded[m.key]={name:m.name,latency:m.latency|0};delete EB.plugErr[m.key];if(EB.plugWant===m.key){EB.plugWant=null;EB.send({cmd:'plugeditor',key:m.key})}}

@@ -328,7 +328,11 @@ public:
         std::string s = "{\"t\":\"state\",\"playing\":" + std::string (renderer.playing() ? "true" : "false") + ",\"pos\":" + jsonNum (renderer.positionBeats(), "%.5f")
                       + ",\"master\":[" + jsonNum (ml) + "," + jsonNum (mr) + "],\"tracks\":[";
         for (int i = 0, nt = nTracks.load(); i < nt; ++i) s += (i ? "," : "") + jsonNum (renderer.readTrackPeak (i));
+        s += "],\"ks\":" + jsonNum ((float) renderer.readKms()) + ",\"buses\":[";
+        for (int i = 0, nb = renderer.busCount(); i < nb; ++i) s += (i ? "," : "") + jsonNum (renderer.readBusPeak (i));
         s += "]";
+        { float dsp = 0, cores[17] {}; const int nc = renderer.readLoad (dsp, cores, 17);
+          s += ",\"cpu\":{\"dsp\":" + jsonNum (dsp) + ",\"cores\":["; for (int i = 0; i < nc; ++i) s += (i ? "," : "") + jsonNum (cores[i]); s += "]}"; }
         std::vector<float> pv; float ip = 0, op = 0;
         if (renderer.readProbe (pv, 1024, ip, op))   // the last 1024 samples of the watched insert: its output L and R (base64 float32), the peaks going in and coming out
         {
