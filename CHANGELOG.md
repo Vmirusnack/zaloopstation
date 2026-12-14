@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.25 (2026-12-14)
+
+### Fix: the export and the bounce were mono and distorted
+- **Mono.** The compressor (Comp insert) was declared with a misspelled audio option, so its output was a single channel: everything that went through it lost its stereo (unison width of the synths, reverb tails of the bus), in the export, in bounces and in playback by the page. Now it is stereo again; a render of the Rumble Techno template went from a side signal of about 1% to about 60% of the mid.
+- **Distortion in bounces.** Bounce in Place, Freeze and Stems were written as 16-bit files, so any peak above 0 dBFS (a hot kick is 1.1 before the master) was cut off flat, and the cut-off file came back after reopening the project. They are now 32-bit float files (no level change, no clipping). The mix export keeps 16-bit and lowers the level when it would clip, as before.
+- **Bounce in Place, Freeze and Stems no longer pass through the master.** They went through the glue compressor and the master fader, and then through them again on playback, so the bounced track sounded different from the track it replaced. Now they are the track alone.
+- After a render the glue compressor button works on the live mix again (it kept pointing at the render's graph).
+
 ## 1.2.24 (2026-12-13)
 
 ### Third-party VST3 plug-ins in the app (stage 2: Library, tracks, inserts, project)

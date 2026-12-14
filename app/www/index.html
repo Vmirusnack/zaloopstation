@@ -2905,7 +2905,7 @@ function makeProC(ctx,offline,fxp,set){
   const hist={hi:new Float32Array(CH_N).fill(-120),ho:new Float32Array(CH_N).fill(-120),hd:new Float32Array(CH_N).fill(-120),hg:new Float32Array(CH_N),pos:0,g:0,li:-120,lo:-120,ld:-120,ext:false};
   const push=(i,o,g,d)=>{hist.li=i;hist.lo=o;hist.g=g;hist.ld=d===undefined?i:d;const q=hist.pos;hist.hi[q]=i;hist.ho[q]=o;hist.hg[q]=g;hist.hd[q]=hist.ld;hist.pos=(q+1)%CH_N};
   if(ctx._lsc){
-    const n=new AudioWorkletNode(ctx,'ls-comp',{numberOfInputs:2,numberOfOutputs:1,outputChannelCounts:[2],channelCount:2,channelCountMode:'explicit',channelInterpretation:'speakers',
+    const n=new AudioWorkletNode(ctx,'ls-comp',{numberOfInputs:2,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit',channelInterpretation:'speakers',
       processorOptions:{p:compParams(fxp),meter:!offline}});
     n.port.onmessage=e=>{const d=e.data;push(d.i,d.o,d.g,d.d)};
     const inst=Object.assign(hist,{in:n,out:n,worklet:true,_tap:null,gr:()=>hist.g,
@@ -3390,8 +3390,16 @@ function zipStoreMany(files){
 
 /* --- offline rendering: bounce and stems --- */
 // raw = stems: no level change, no trimming, so every stem has the same length and lines up with the others.
-function encodeWav(buf,minSec,raw){
+// f32 = 32-bit float (with raw): a bounce, a freeze or a stem keeps its peaks above 0 dBFS instead of clipping them in a 16-bit file.
+function encodeWav(buf,minSec,raw,f32){
   const sr=buf.sampleRate,n=buf.length,L=buf.getChannelData(0),Rr=buf.numberOfChannels>1?buf.getChannelData(1):L;
+  if(raw&&f32){
+    const ab=new ArrayBuffer(44+n*8),dv=new DataView(ab),w=(o,t)=>{for(let i=0;i<t.length;i++)dv.setUint8(o+i,t.charCodeAt(i))};
+    w(0,'RIFF');dv.setUint32(4,36+n*8,true);w(8,'WAVE');w(12,'fmt ');dv.setUint32(16,16,true);dv.setUint16(20,3,true);dv.setUint16(22,2,true);
+    dv.setUint32(24,sr,true);dv.setUint32(28,sr*8,true);dv.setUint16(32,8,true);dv.setUint16(34,32,true);w(36,'data');dv.setUint32(40,n*8,true);
+    let pk=0;for(let i=0;i<n;i++){dv.setFloat32(44+i*8,L[i],true);dv.setFloat32(48+i*8,Rr[i],true);const a=Math.max(Math.abs(L[i]),Math.abs(Rr[i]));if(a>pk)pk=a}
+    return {data:ab,peak:pk,gain:1};
+  }
   let pk=0,last=n-1;for(let i=0;i<n;i++){const a=Math.max(Math.abs(L[i]),Math.abs(Rr[i]));if(a>pk)pk=a}
   while(last>0&&Math.abs(L[last])<.0005&&Math.abs(Rr[last])<.0005)last--;
   const end=raw?n:Math.min(n,Math.max(last+Math.floor(.25*sr),Math.floor(minSec*sr))),g=!raw&&pk>.98?.98/pk:1;
@@ -3404,12 +3412,13 @@ function encodeWav(buf,minSec,raw){
 function projectEnd(){let b=0;S.tracks.forEach(t=>t.regions.forEach(r=>{if(r.clip&&AUD[r.clip])b=Math.max(b,r.start+r.len);eachNote(r,(n,abs,dur)=>{b=Math.max(b,abs+dur)})}));return b}
 async function renderBuffer(a,b,opt){
   opt=opt||{};await strAll();const spb=60/S.bpm,sr=(ac&&ac.sampleRate)||44100,len=Math.ceil(((b-a)*spb+3)*sr);
-  const svFrz=S.tracks.map(t=>t.frz);S.tracks.forEach(t=>{t.frz=null});   // a render always starts from the notes, never from a freeze
-  const sv={ac,master,comp,masterAn,revIn,noiseBuf,MCH,kL,kR},svCh=S.tracks.map(t=>t.ch),svBus=S.buses.map(x=>x.ch),svVoices=[...voices],svLast=Object.assign({},LAST),svFx=S.masterFx;
+  const svFrz=S.tracks.map(t=>t.frz),svNG=S.noGlue;S.tracks.forEach(t=>{t.frz=null});
+  if(opt.noMaster)S.noGlue=true;   // a stem, a bounce and a freeze are the track itself: no glue compressor and no master fader on them   // a render always starts from the notes, never from a freeze
+  const sv={ac,master,comp,masterAn,revIn,noiseBuf,MCH,kL,kR},svCh=S.tracks.map(t=>t.ch),svBus=S.buses.map(x=>x.ch),svVoices=[...voices],svLast=Object.assign({},LAST),svFx=S.masterFx,svGLG=GLG;
   try{
     const off=new OfflineAudioContext(2,len,sr);await loadComp(off);await loadWt(off);await loadDist(off);await loadLadder(off);await loadKeyHarm(off);await loadOtt(off);await loadTune(off);await loadKickPack(off);voices.clear();for(const k in LAST)delete LAST[k];
     if(opt.noMaster)S.masterFx=[];
-    useGraph(off,makeGraph(off));master.gain.value=fg(S.master);S.buses.forEach(x=>{x.ch=null});KH_A=a;S.tracks.forEach(t=>{t.ch=null;buildChain(t)});applyMix(true);
+    useGraph(off,makeGraph(off));master.gain.value=fg(S.master);S.buses.forEach(x=>{x.ch=null});KH_A=a;S.tracks.forEach(t=>{t.ch=null;buildChain(t)});applyMix(true);if(opt.noMaster)master.gain.value=1;
     if(opt.tapPre&&opt.only&&opt.only.ch&&opt.only.ch.pdc){const pd=opt.only.ch.pdc;try{pd.disconnect()}catch(e){}pd.connect(off.destination)}   // freeze: the sound after the inserts, before fader and pan
     S.tracks.forEach(t=>scheduleAuto(t,a,b,x=>(x-a)*spb,true));
     const ev=[];S.tracks.forEach(t=>{if(opt.only&&t!==opt.only)return;t.regions.forEach(r=>{if(opt.regs&&!opt.regs.includes(r))return;midiEvents(t,r).forEach(e=>{if(e.abs<a-1e-9||e.abs>=b)return;ev.push({t,n:{p:e.p,v:e.v},abs:e.abs,dur:e.dur})})})});
@@ -3420,9 +3429,9 @@ async function renderBuffer(a,b,opt){
     for(const [t,list] of cxEv)await cxwOfflineInto(off,t,list,len,sr);   // Cosmix tracks: the WebAssembly synth renders them here
     wtFlushOffline(off);updatePdc();const sh=PDC_TOTAL;return pdcShift(await off.startRendering(),sh);
   }finally{
-    voices.clear();svVoices.forEach(v=>voices.add(v));for(const k in LAST)delete LAST[k];Object.assign(LAST,svLast);S.masterFx=svFx;S.tracks.forEach((t,i)=>{if(svFrz[i])t.frz=svFrz[i]});
+    voices.clear();svVoices.forEach(v=>voices.add(v));for(const k in LAST)delete LAST[k];Object.assign(LAST,svLast);S.masterFx=svFx;S.noGlue=svNG;S.tracks.forEach((t,i)=>{if(svFrz[i])t.frz=svFrz[i]});
     S.tracks.forEach((t,i)=>{t.ch=svCh[i]||null});S.buses.forEach((x,i)=>{x.ch=svBus[i]||null});
-    ac=sv.ac;master=sv.master;comp=sv.comp;masterAn=sv.masterAn;revIn=sv.revIn;noiseBuf=sv.noiseBuf;MCH=sv.MCH;kL=sv.kL;kR=sv.kR;updatePdc();
+    ac=sv.ac;master=sv.master;comp=sv.comp;masterAn=sv.masterAn;revIn=sv.revIn;noiseBuf=sv.noiseBuf;MCH=sv.MCH;kL=sv.kL;kR=sv.kR;GLG=svGLG;applyGlue();updatePdc();
   }
 }
 let bouncing=false;
@@ -3448,7 +3457,7 @@ async function exportStems(){
   const files=[];let i=0;
   try{
     for(const t of list){toast('Rendering stem '+(++i)+' of '+list.length+'…');await new Promise(r=>setTimeout(r,30));
-      const buf=await renderBuffer(0,b,{only:t,noMaster:true}),w=encodeWav(buf,b*60/S.bpm,true);
+      const buf=await renderBuffer(0,b,{only:t,noMaster:true}),w=encodeWav(buf,b*60/S.bpm,true,true);
       files.push({name:pad(i,2)+' '+(String(t.name).replace(/[\\/:*?"<>|]+/g,'').trim()||'track')+'.wav',data:new Uint8Array(w.data)})}
   }catch(e){toast('Rendering failed in this browser');files.length=0}
   finally{S.tracks.forEach((t,k)=>{t.solo=flags[k]});bouncing=false;if(ac)applyMix();if(was)play()}
@@ -4607,7 +4616,7 @@ async function bounceInPlace(t,only){
   try{buf=await renderBuffer(a,b,{only:t,noMaster:true,regs:only})}catch(e){console.warn(e);toast('Rendering failed in this browser')}
   finally{S.tracks.forEach((x,k)=>{x.solo=flags[k]});t.mute=mu;bouncing=false;if(ac)applyMix();if(was)play()}
   if(!buf)return;
-  const w=encodeWav(buf,(b-a)*60/S.bpm,true),nm=t.name+' bounce';
+  const w=encodeWav(buf,(b-a)*60/S.bpm,true,true),nm=t.name+' bounce';
   pushUndo();const id=uid++;AUD[id]=mkClip(buf,w.data,nm+'.wav');idbPut('aud'+id,w.data);
   const nt=newTrack('audio',t.name+' (bounce)');nt.color=t.color;S.tracks.splice(S.tracks.indexOf(t)+1,0,nt);if(ac)buildChain(nt);
   const r=newRegion(a,Math.max(.25,Math.ceil(buf.duration/(60/S.bpm)*4)/4),nm);r.clip=id;r.clipName=nm+'.wav';r.off=0;r.gain=0;nt.regions.push(r);
@@ -4625,7 +4634,7 @@ async function freezeTrack(t){
   try{buf=await renderBuffer(0,b,{only:t,noMaster:true,tapPre:true})}catch(e){console.warn(e);toast('Rendering failed in this browser')}
   finally{S.tracks.forEach((x,k)=>{x.solo=flags[k]});bouncing=false;if(ac)applyMix();}
   if(!buf){if(was)play();return}
-  const w=encodeWav(buf,b*60/S.bpm,true),nm=t.name+' (frozen)';
+  const w=encodeWav(buf,b*60/S.bpm,true,true),nm=t.name+' (frozen)';
   pushUndo();const id=uid++;AUD[id]=mkClip(buf,w.data,nm+'.wav');idbPut('aud'+id,w.data);
   const r=newRegion(0,Math.max(.25,Math.ceil(buf.duration/(60/S.bpm)*4)/4),nm);r.clip=id;r.clipName=nm+'.wav';r.off=0;r.gain=0;
   t.frz={clip:id,reg:r};frzApply(t);changed();if(was)play();
