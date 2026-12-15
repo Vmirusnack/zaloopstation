@@ -3172,8 +3172,8 @@ function addMenuItems(){
 /* the panel of a VST3 insert: the plug-in has its own window in the engine */
 function vstPanel(t,fx){
   const body=document.createElement('div');body.className='fxp';const v=fx.vs||{};
-  body.innerHTML=`<div class="btnrow"><button class="mini">Open plug-in window</button></div><div class="eqhint" style="margin:6px 0 0">${esc(EB.plugStatus('f'+fx.id,v))}</div>`;
-  body.querySelector('button').onclick=()=>openFx(t,fx);return body;
+  body.innerHTML=`<div class="btnrow"><button class="mini" data-b="open">Open plug-in window</button>${EB.plugCrash['f'+fx.id]?'<button class="mini" data-b="reload">Reload plug-in</button>':''}</div><div class="eqhint" style="margin:6px 0 0">${esc(EB.plugStatus('f'+fx.id,v))}</div>`;
+  body.querySelector('[data-b=open]').onclick=()=>openFx(t,fx);const rl=body.querySelector('[data-b=reload]');if(rl)rl.onclick=()=>EB.plugReload('f'+fx.id);return body;
 }
 
 function fillInserts(box,t){
@@ -5624,7 +5624,7 @@ function mountInst(t){
     const hint=document.createElement('div');hint.className='eqhint';hint.style.margin='6px 0 0';hint.textContent='The tail is tuned to the note you play, folded into the 38 to 78 Hz range. Change the notes for a melodic kick.';box.appendChild(hint);
   }else if(t.type==='vsti'){
     const v=t.vs||{};head.textContent='VST3 · '+(v.name||'no plug-in');box.appendChild(head);
-    const b=document.createElement('div');b.className='btnrow';b.innerHTML='<button class="mini">Open plug-in window</button>';b.firstChild.onclick=()=>EB.plugOpen('i'+t.id);box.appendChild(b);
+    const b=document.createElement('div');b.className='btnrow';b.innerHTML='<button class="mini" data-b="open">Open plug-in window</button>'+(EB.plugCrash['i'+t.id]?'<button class="mini" data-b="reload">Reload plug-in</button>':'');b.querySelector('[data-b=open]').onclick=()=>EB.plugOpen('i'+t.id);const rl=b.querySelector('[data-b=reload]');if(rl)rl.onclick=()=>EB.plugReload('i'+t.id);box.appendChild(b);
     const hint=document.createElement('div');hint.className='eqhint';hint.style.margin='6px 0 0';hint.textContent=EB.plugStatus('i'+t.id,v)+' The notes of this track play the plug-in. The sound is made by the engine of the Windows and Mac app; the export in the page does not include VST3 plug-ins yet.';box.appendChild(hint);
   }else if(t.type==='kb'){
     head.textContent='Kick Builder';box.appendChild(head);const kb=kbP(t);
@@ -10378,7 +10378,11 @@ EB.lanes=t=>{
   });
   return out;
 };
-EB.plugs={list:[],scanning:false};EB.plugLoaded={};EB.plugErr={};EB.plugWant=null;
+EB.plugs={list:[],scanning:false};EB.plugLoaded={};EB.plugErr={};EB.plugCrash={};EB.plugWant=null;
+/* plug-ins in their own processes (like Bitwig): a plug-in that crashes does not stop the engine. The choice is kept per computer. */
+EB.plugIsoPref=()=>{try{return localStorage.getItem('zls.plugIso')!=='0'}catch(e){return true}};
+EB.plugIsoSet=on=>{try{localStorage.setItem('zls.plugIso',on?'1':'0')}catch(e){}if(EB.plugOk())EB.send({cmd:'plugmode',isolate:on});EB.plugRefresh();toast(on?'New plug-ins will run in their own processes':'New plug-ins will run inside the engine')};
+EB.plugReload=key=>{delete EB.plugErr[key];delete EB.plugCrash[key];delete EB.plugLoaded[key];EB.send({cmd:'plugreload',key});toast('Starting the plug-in again…')};
 EB.plugOk=()=>!!(EB.avail()&&EB.on&&EB.info&&EB.info.vst);
 EB.plugList=inst=>(EB.plugs.list||[]).filter(p=>!!p.inst===!!inst);
 EB.plugById=id=>(EB.plugs.list||[]).find(p=>p.id===id);
@@ -10393,8 +10397,9 @@ EB.plugFind=key=>{
 EB.plugStatus=(key,v)=>{
   if(!EB.avail())return 'VST3 plug-ins run in the Windows and Mac app. Here the sound passes through.';
   if(!EB.plugOk())return 'The engine is not running. It starts when you press play.';
+  if(EB.plugCrash[key])return 'The plug-in crashed. The engine kept playing. Press Reload plug-in to start it again with its last state.';
   if(EB.plugErr[key])return 'Problem: '+EB.plugErr[key]+'.';
-  if(EB.plugLoaded[key])return 'Loaded'+(EB.plugLoaded[key].latency?' · latency '+EB.plugLoaded[key].latency+' samples':'')+'.';
+  if(EB.plugLoaded[key])return 'Loaded'+(EB.plugLoaded[key].isolated?' in its own process':' inside the engine')+(EB.plugLoaded[key].latency?' · latency '+EB.plugLoaded[key].latency+' samples':'')+'.';
   if(v&&v.id&&!EB.plugById(v.id)&&!EB.plugs.scanning&&EB.plugs.list.length)return 'This plug-in was not found on this computer: install it and scan again.';
   return EB.plugs.scanning?'Scanning for plug-ins…':'Not loaded yet. It loads when the track plays in the engine.';
 };
@@ -10568,14 +10573,15 @@ EB.start=async()=>{
 };
 EB.msg=m=>{
   if(!m)return;
-  if(m.t==='hello'){const first=!EB.info;EB.info=m;EB.unlazy();EB.on=true;EB.err='';EB.last='';EB.tbSent=['','','',''];EB.wtSent={};EB.smpSent={};EB.kbSent={};EB.plugLoaded={};EB.plugErr={};EB.plugWant=null;if(m.vst)EB.send({cmd:'plugscan'});EB.syncTables();EB.flush(true);EB.paint();
+  if(m.t==='hello'){const first=!EB.info;EB.info=m;EB.unlazy();EB.on=true;EB.err='';EB.last='';EB.tbSent=['','','',''];EB.wtSent={};EB.smpSent={};EB.kbSent={};EB.plugLoaded={};EB.plugErr={};EB.plugWant=null;if(m.vst){EB.send({cmd:'plugmode',isolate:EB.plugIsoPref()});EB.send({cmd:'plugscan'})}EB.syncTables();EB.flush(true);EB.paint();
     if(first&&EB.useAll){try{toast('Native audio engine is on ('+(m.device||'default output')+')')}catch(e){}}
     if(S.playing&&S.tracks.some(t=>t.type==='ls'))EB.startPlay()}
   else if(m.t==='state'){EB.playing=!!m.playing;if(m.probe&&EB.probeKey){const l=EB.probeF32(m.probe.l),r=EB.probeF32(m.probe.r);if(l&&r)EB.pr={l,r,ip:+m.probe.ip||0,op:+m.probe.op||0,t:performance.now()}}EB.pkAt=performance.now();if(Array.isArray(m.buses))EB.bpk=m.buses.map(v=>+v||0);if(typeof m.ks==='number'&&m.ks>=0)LU.eng.push([performance.now(),m.ks]);if(m.cpu)EB.cpuIn(m.cpu);EB.mpk=[+(m.master&&m.master[0])||0,+(m.master&&m.master[1])||0];if(m.tracks){const tp={};m.tracks.forEach((v,i)=>{const id=EB.trkOrder[i];if(id!=null)tp[id]=+v||0});EB.tpk=tp}
     const p=m.master||[0,0];EB.peak=Math.max(p[0]||0,p[1]||0);EB.peakMax=Math.max(EB.peakMax||0,EB.peak);EB.paintMeter()}
   else if(m.t==='plugins'){EB.plugs={list:(m.list||[]).filter(x=>x&&x.id),scanning:!!m.scanning};EB.plugRefresh();try{renderAll()}catch(e){}}
-  else if(m.t==='plugloaded'){EB.plugLoaded[m.key]={name:m.name,latency:m.latency|0};delete EB.plugErr[m.key];if(EB.plugWant===m.key){EB.plugWant=null;EB.send({cmd:'plugeditor',key:m.key})}}
+  else if(m.t==='plugloaded'){EB.plugLoaded[m.key]={name:m.name,latency:m.latency|0,isolated:!!m.isolated};delete EB.plugErr[m.key];delete EB.plugCrash[m.key];if(EB.plugWant===m.key){EB.plugWant=null;EB.send({cmd:'plugeditor',key:m.key})}}
   else if(m.t==='plugerror'){EB.plugErr[m.key]=String(m.error||'error');if(EB.plugWant===m.key)EB.plugWant=null;try{toast('VST3: '+EB.plugErr[m.key])}catch(e){}}
+  else if(m.t==='plugcrash'){delete EB.plugLoaded[m.key];EB.plugCrash[m.key]=true;const v=EB.plugFind(String(m.key||''));try{toast('VST3: '+((v&&v.name)||'a plug-in')+' crashed. The engine keeps playing. Press Reload plug-in')}catch(e){}EB.plugRefresh();try{renderAll()}catch(e){}}
   else if(m.t==='plugstate'){const v=EB.plugFind(String(m.key||''));if(v&&typeof m.state==='string'&&v.state!==m.state){v.state=m.state;changed()}}
   else if(m.t==='unsupported'){const k=(m.effects||[]).join(', ');if(k!==EB.warned){EB.warned=k;try{toast('Native engine skips effects it does not have yet: '+k)}catch(e){}}}
   else if(m.t==='sample'&&m.error){EB.smpErr=m.id+': '+m.error;if(EB.smpSent)EB.smpSent[m.id]=0;try{toast('Kick sample not loaded in the engine: '+m.error)}catch(e){}}
@@ -11314,7 +11320,7 @@ function libRender(){
     if(EB.plugOk()){
       const pl=(EB.plugs.list||[]).filter(q=>libMatch(q.name,q.vendor));
       const rows=pl.map(q=>libRow(q.inst?'inst':'fx','vst:'+q.id,q.inst?'#ffb02e':'#8aa0b8',q.name[0]||'V',q.name,(q.vendor?q.vendor+' · ':'')+(q.inst?'Instrument':'Effect'),'<button class="mini" data-a="add" title="'+(q.inst?'Add as a new track':'Add to the selected track as an insert')+'">＋</button>'));
-      h+=libSec('p:vst','VST3 plugins',pl.length,'<button class="mini" data-a="scan" title="Look for VST3 plug-ins again">'+(EB.plugs.scanning?'Scanning…':'Scan')+'</button>',(rows.join('')||'<div class="lnone">'+(EB.plugs.scanning?'Scanning…':(EB.plugs.list.length?'Nothing matches.':'No VST3 plug-ins found. Install them in the standard VST3 folder and press Scan.'))+'</div>')+'<div class="lnote">Double-click a plug-in: instruments make a new track (its window opens from the track), effects go on the selected track. They run inside the engine of this app.</div>');
+      h+=libSec('p:vst','VST3 plugins',pl.length,'<button class="mini" data-a="scan" title="Look for VST3 plug-ins again">'+(EB.plugs.scanning?'Scanning…':'Scan')+'</button>',(rows.join('')||'<div class="lnone">'+(EB.plugs.scanning?'Scanning…':(EB.plugs.list.length?'Nothing matches.':'No VST3 plug-ins found. Install them in the standard VST3 folder and press Scan.'))+'</div>')+'<div class="lnote">Double-click a plug-in: instruments make a new track (its window opens from the track), effects go on the selected track.</div>'+(EB.info.vstSandbox?'<div class="lnote"><label style="display:flex;gap:6px;align-items:center;cursor:pointer" title="Like Bitwig: every plug-in runs in a program of its own, so a plug-in that crashes cannot stop the engine or lose the song. Costs a little extra CPU."><input type="checkbox" data-a="iso"'+(EB.plugIsoPref()?' checked':'')+'> Run plug-ins in separate processes (safer)</label></div>':'<div class="lnote">The plug-ins run inside the engine. The separate-process host is missing from this engine build.</div>'));
     }else h+=libSec('p:vst','VST3 plugins',0,'','<div class="lnote">'+(EB.avail()?'Third-party VST3 plug-ins (Serum, an EQ…) appear here when the engine runs (press play once), or after updating the engine.':'Third-party VST3 plug-ins work in the Windows and Mac app. Cosmix and Key Harmonizer are built in, and their VST3 files from the build page work in other DAWs.')+'</div>');
   }else if(LIB.tab==='samp'){
     const kicks=KICK_PACK.filter(it=>libMatch('zaag kick '+it.n,it.key));
@@ -11390,6 +11396,7 @@ function libBind(){
     if(sec){const k=sec.dataset.sec;if(!LIB.q){LIB.op[k]=!libIsOpen(k);libSave();libRender()}return}
     if(a&&a.dataset.a==='close'){libToggle(false);return}
     if(a&&a.dataset.a==='scan'){EB.plugScan();return}
+    if(a&&a.dataset.a==='iso'){EB.plugIsoSet(a.checked);return}
     if(a&&a.dataset.a==='imp'){const i=document.createElement('input');i.type='file';i.multiple=true;i.accept='audio/*,.wav,.mp3,.ogg,.flac,.m4a';i.onchange=()=>libImport([...i.files]);i.click();return}
     if(!row)return;const k=row.dataset.k,id=row.dataset.id;
     if(a){const w=a.dataset.a;

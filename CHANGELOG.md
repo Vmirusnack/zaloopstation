@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.28 (2026-12-15)
+
+### Third-party VST3 plug-ins in their own processes, like Bitwig (stage 3)
+- **Every plug-in runs in a program of its own** (`LoopPluginHost`, next to the engine). The engine and the host exchange the audio and the MIDI notes over shared memory (one block at a time, a short wait with a time limit), and the plug-in's window lives in the host process.
+- **A plug-in that crashes no longer stops the engine, the song or the page.** The engine keeps playing (an instrument goes silent, an effect passes the sound), the page says so and shows **Reload plug-in**, which starts the plug-in again with the last state the page got from it. A plug-in that is too slow only loses the blocks it is late for.
+- **Scanning for plug-ins is also done in the host**, so a plug-in that crashes while it is scanned is skipped (and remembered) instead of taking the engine down.
+- Library → VST3 plugins has a switch **Run plug-ins in separate processes (safer)**. It is on by default; off puts new plug-ins inside the engine again (a little less CPU, no protection). The choice is kept on this computer. If the host program is missing from the engine build, the plug-ins run inside the engine as before.
+- If the engine process itself ends, the hosts end by themselves after about 10 seconds.
+- This is the first version of the separate-process path and it is not tested against real plug-ins yet (the shared-memory channel is tested without one). If a plug-in does not load in its own process, switch the option off and tell me what the report says.
+
 ## 1.2.27 (2026-12-14)
 
 ### CPU meter, loudness and bus meters for the native engine

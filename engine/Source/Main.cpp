@@ -172,7 +172,7 @@ private:
             {
                 auto* d = app.dm.getCurrentAudioDevice();
                 send (obj ({ { "t", "hello" }, { "engine", "LoopEngine" }, { "version", kVersion },
-                             { "device", d ? d->getName() : juce::String() }, { "threads", app.renderer.threads() }, { "fx", fxNamesVar() }, { "inst", instNamesVar() }, { "sc", true }, { "wtfx", true }, { "vst", true }, { "sampleRate", d ? d->getCurrentSampleRate() : 0.0 },
+                             { "device", d ? d->getName() : juce::String() }, { "threads", app.renderer.threads() }, { "fx", fxNamesVar() }, { "inst", instNamesVar() }, { "sc", true }, { "wtfx", true }, { "vst", true }, { "vstSandbox", app.plugins != nullptr && app.plugins->sandboxAvailable() }, { "vstIsolated", app.plugins != nullptr && app.plugins->sandboxOn() }, { "sampleRate", d ? d->getCurrentSampleRate() : 0.0 },
                              { "buffer", d ? d->getCurrentBufferSizeSamples() : 0 }, { "latencyMs", d ? 1000.0 * d->getOutputLatencyInSamples() / std::max (1.0, d->getCurrentSampleRate()) : 0.0 } }));
             }
             else if (cmd == "project")
@@ -233,6 +233,8 @@ private:
             else if (cmd == "seek") r.seekBeats ((double) m.getProperty ("beats", 0.0));
             else if (cmd == "note") r.liveNote ((int) m.getProperty ("track", 0), (int) m.getProperty ("pitch", 60), (float) (double) m.getProperty ("vel", 0.8), (bool) m.getProperty ("on", true));
             else if (cmd == "plugscan") { if (app.plugins) app.plugins->scan(); }
+            else if (cmd == "plugreload") { if (app.plugins) app.plugins->reload (m.getProperty ("key", "").toString().toStdString()); }
+            else if (cmd == "plugmode") { if (app.plugins) app.plugins->setSandbox ((bool) m.getProperty ("isolate", true)); }
             else if (cmd == "plugeditor") { if (app.plugins) app.plugins->openEditor (m.getProperty ("key", "").toString().toStdString()); }
             else if (cmd == "probe") r.setProbe ((int) m.getProperty ("kind", 0), (int) m.getProperty ("id", 0), (int) m.getProperty ("fx", 0));
             else if (cmd == "devices")

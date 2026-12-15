@@ -35,3 +35,25 @@ target_link_libraries(LoopEngine PRIVATE
   juce::juce_recommended_config_flags
   juce::juce_recommended_lto_flags
   juce::juce_recommended_warning_flags)
+
+# The program that holds one plug-in (or scans for plug-ins) in its own process, so a plug-in that crashes cannot take the engine down. It sits next to LoopEngine.
+juce_add_console_app(LoopPluginHost PRODUCT_NAME "LoopPluginHost")
+
+target_sources(LoopPluginHost PRIVATE Source/PluginHostMain.cpp)
+
+target_compile_definitions(LoopPluginHost PRIVATE
+  JUCE_WEB_BROWSER=0
+  JUCE_USE_CURL=0
+  JUCE_MODAL_LOOPS_PERMITTED=0
+  JUCE_PLUGINHOST_VST3=1)
+
+target_link_libraries(LoopPluginHost PRIVATE
+  juce::juce_audio_processors
+  juce::juce_gui_basics
+  juce::juce_audio_basics
+  juce::juce_events
+  juce::juce_core
+  PUBLIC
+  juce::juce_recommended_config_flags
+  juce::juce_recommended_lto_flags
+  juce::juce_recommended_warning_flags)

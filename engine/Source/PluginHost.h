@@ -1,6 +1,7 @@
 // Plug-ins from other makers (VST3) for the desktop engine, on top of JUCE. The renderer asks this class (through le::PluginHost) for the effect or instrument of a slot;
 // the plug-in itself is created on the message thread, so until it is there the slot passes the sound through (effect) or is silent (instrument).
 #pragma once
+#include <array>
 #include <atomic>
 #include <functional>
 #include <map>
@@ -12,6 +13,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Plug.h"
+#include "PlugLoad.h"
+#include "PluginSandbox.h"
 
 namespace lej
 {
@@ -26,6 +29,9 @@ struct Slot
     std::unique_ptr<juce::AudioPluginInstance> owner;
     std::unique_ptr<juce::DocumentWindow> window;
     std::string lastState; bool baseline = false;
+    // a plug-in in its own process (LoopPluginHost): `remote` lives on the message thread, the audio threads only use `rlive`
+    std::shared_ptr<RemoteProc> remote; std::atomic<RemoteProc*> rlive { nullptr }; std::vector<std::shared_ptr<RemoteProc>> grave; std::atomic<int> gen { 0 };
+    double sr = 44100; int blockMax = 512;
 };
 
 inline std::shared_ptr<Slot> makeSlot() { return std::shared_ptr<Slot> (new Slot, [] (Slot* s) { juce::MessageManager::callAsync ([s] { s->live.store (nullptr); delete s; }); }); }
@@ -37,6 +43,7 @@ public:
     int latency() const override { return s->latency.load(); }
     void process (float* L, float* R, int n, const le::FxSpec&) override
     {
+        if (auto* r = s->rlive.load()) { r->fx (L, R, n); return; }   // in its own process: a late or dead plug-in leaves the sound as it is
         auto* p = s->live.load(); if (p == nullptr) return;   // not loaded (yet): the sound passes
         const int ch = std::max (2, std::max (p->getTotalNumInputChannels(), p->getTotalNumOutputChannels()));
         if (buf.getNumChannels() < ch || buf.getNumSamples() < maxBlock) buf.setSize (ch, maxBlock, false, true, true);
@@ -65,6 +72,19 @@ public:
     void allOff() override { pend.push_back ({ 2, 0, 0.0f }); }
     void render (float* L, float* R, int n, const le::InstSpec&) override
     {
+        if (auto* r = s->rlive.load())
+        {
+            int nev = 0;
+            for (const auto& e : pend)
+            {
+                if (nev >= le::kShmMidi) break;
+                auto& m = evs[(size_t) nev++]; m = {}; m.len = 3; m.offset = 0;
+                if (e.kind == 1) { m.d[0] = 0x90; m.d[1] = (uint8_t) std::max (0, std::min (127, e.pitch)); m.d[2] = (uint8_t) std::max (1, std::min (127, (int) std::lround (e.vel * 127.0f))); }
+                else if (e.kind == 0) { m.d[0] = 0x80; m.d[1] = (uint8_t) std::max (0, std::min (127, e.pitch)); }
+                else { m.d[0] = 0xB0; m.d[1] = 123; }
+            }
+            pend.clear(); r->render (L, R, n, evs.data(), nev); return;
+        }
         std::memset (L, 0, sizeof (float) * (size_t) n); std::memset (R, 0, sizeof (float) * (size_t) n);
         auto* p = s->live.load(); if (p == nullptr) { pend.clear(); return; }
         const int ch = std::max (2, std::max (p->getTotalNumInputChannels(), p->getTotalNumOutputChannels()));
@@ -93,7 +113,7 @@ public:
     }
 private:
     struct Ev { int kind; int pitch; float vel; };
-    std::shared_ptr<Slot> s; int maxBlock; std::vector<Ev> pend; juce::AudioBuffer<float> buf; juce::MidiBuffer midi;
+    std::shared_ptr<Slot> s; int maxBlock; std::vector<Ev> pend; juce::AudioBuffer<float> buf; juce::MidiBuffer midi; std::array<le::ShmMidi, le::kShmMidi> evs {};
 };
 
 class PluginManager : public le::PluginHost, private juce::Timer
@@ -105,7 +125,9 @@ public:
         fm.addDefaultFormats();
         listFile = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("zaloopstation").getChildFile ("plugins.xml");
         if (auto xml = juce::XmlDocument::parse (listFile)) { juce::KnownPluginList kl; kl.recreateFromXml (*xml); descs = kl.getTypes(); }
-        startTimer (1500);
+        hostExe = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (juce::String ("LoopPluginHost") + juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFileExtension());
+        sandbox = hostExe.existsAsFile();
+        startTimer (500);
     }
     ~PluginManager() override { stopTimer(); closeAll(); }
 
@@ -121,10 +143,24 @@ public:
     }
 
     // ---- from the page (server thread) ----
+    bool sandboxAvailable() const { return hostExe.existsAsFile(); }
+    bool sandboxOn() const { return sandbox.load(); }
+    void setSandbox (bool on) { sandbox = on && hostExe.existsAsFile(); }   // for the plug-ins that load from now on
+    void reload (const std::string& key)   // after a crash: a new host process for the same slot, with the last state it sent
+    {
+        juce::MessageManager::callAsync ([this, key]
+        {
+            std::shared_ptr<Slot> s; { std::lock_guard<std::mutex> lk (mtx); auto it = slots.find (key); if (it != slots.end()) s = it->second; }
+            if (! s || ! s->remote) return;
+            s->rlive.store (nullptr); s->grave.push_back (std::move (s->remote)); s->remote.reset(); while (s->grave.size() > 3) s->grave.erase (s->grave.begin());
+            load (s, s->sr, s->blockMax);
+        });
+    }
     void scan()
     {
         if (scanning.exchange (true)) return;
         sendList();
+        if (sandbox.load()) { scanInHost(); return; }
         std::thread ([this]
         {
             juce::KnownPluginList found;
@@ -141,6 +177,24 @@ public:
             scanning = false; sendList();
         }).detach();
     }
+    // the scan runs in the plug-in host, so a plug-in that crashes while it is scanned cannot take the engine down: the host is started again and skips the plug-in that crashed
+    void scanInHost()
+    {
+        std::thread ([this]
+        {
+            auto crash = listFile.getSiblingFile ("scan-crashed.txt"); listFile.getParentDirectory().createDirectory();
+            for (int attempt = 0; attempt < 8; ++attempt)
+            {
+                juce::ChildProcess c;
+                if (! c.start (juce::StringArray { hostExe.getFullPathName(), "--scan", listFile.getFullPathName(), crash.getFullPathName() }, 0)) break;
+                const bool finished = c.waitForProcessToFinish (240000);
+                if (! finished) { c.kill(); continue; }
+                if (c.getExitCode() == 0) break;
+            }
+            if (auto xml = juce::XmlDocument::parse (listFile)) { juce::KnownPluginList kl; kl.recreateFromXml (*xml); std::lock_guard<std::mutex> lk (mtx); descs = kl.getTypes(); }
+            scanning = false; sendList();
+        }).detach();
+    }
     void sendList()
     {
         juce::Array<juce::var> a;
@@ -154,6 +208,7 @@ public:
         {
             std::shared_ptr<Slot> s; { std::lock_guard<std::mutex> lk (mtx); auto it = slots.find (key); if (it != slots.end()) s = it->second; }
             if (! s) { error (key, "no such plug-in slot"); return; }
+            if (s->remote) { if (s->remote->isReady()) s->remote->command (le::CmdOpenEditor); else error (key, s->remote->isDead() ? "the plug-in crashed: reload it" : "the plug-in is not loaded yet"); return; }
             auto* p = s->live.load(); if (p == nullptr) { error (key, "the plug-in is not loaded yet"); return; }
             if (s->window) { s->window->toFront (true); return; }
             if (! p->hasEditor()) { error (key, "this plug-in has no window"); return; }
@@ -183,7 +238,7 @@ private:
             std::lock_guard<std::mutex> lk (mtx);
             auto it = slots.find (key);
             if (it != slots.end() && it->second->id == id && it->second->isInst == inst) return it->second;
-            s = makeSlot(); s->id = id; s->key = key; s->state = state; s->isInst = inst; slots[key] = s;
+            s = makeSlot(); s->id = id; s->key = key; s->state = state; s->isInst = inst; s->sr = sr; s->blockMax = block; slots[key] = s;
         }
         juce::MessageManager::callAsync ([this, s, sr, block] { load (s, sr, block); });
         return s;
@@ -193,20 +248,36 @@ private:
         juce::PluginDescription d; bool found = false;
         { std::lock_guard<std::mutex> lk (mtx); for (const auto& x : descs) if (x.createIdentifierString().toStdString() == s->id) { d = x; found = true; break; } }
         if (! found) { error (s->key, "this plug-in is not in the scanned list (scan again)"); return; }
+        if (sandbox.load()) { loadRemote (s, d, sr, block); return; }
         fm.createPluginInstanceAsync (d, sr, block, [this, s, sr, block] (std::unique_ptr<juce::AudioPluginInstance> p, const juce::String& err)
         {
             if (p == nullptr) { error (s->key, err.isNotEmpty() ? err.toStdString() : std::string ("the plug-in did not load")); return; }
-            auto lay = p->getBusesLayout();
-            if (! lay.inputBuses.isEmpty()) lay.inputBuses.getReference (0) = s->isInst ? juce::AudioChannelSet::disabled() : juce::AudioChannelSet::stereo();
-            if (! lay.outputBuses.isEmpty()) lay.outputBuses.getReference (0) = juce::AudioChannelSet::stereo();
-            if (p->checkBusesLayoutSupported (lay)) p->setBusesLayout (lay);
-            p->setRateAndBufferSizeDetails (sr, block);
-            p->prepareToPlay (sr, block);
-            if (! s->state.empty()) { juce::MemoryBlock mb; if (mb.fromBase64Encoding (s->state)) p->setStateInformation (mb.getData(), (int) mb.getSize()); }
+            configureInstance (*p, s->isInst, sr, block, s->state);
             s->name = p->getName().toStdString(); s->latency = p->getLatencySamples();
             s->owner = std::move (p); s->live.store (s->owner.get());
             auto* o = new juce::DynamicObject(); o->setProperty ("t", "plugloaded"); o->setProperty ("key", juce::String (s->key)); o->setProperty ("name", juce::String (s->name)); o->setProperty ("latency", s->latency.load()); push (juce::var (o));
         });
+    }
+    void loadRemote (std::shared_ptr<Slot> s, const juce::PluginDescription& d, double sr, int block)
+    {
+        const int g = ++s->gen; const std::weak_ptr<Slot> w = s; const std::string key = s->key; Push pu = push;
+        auto send = [pu] (const char* t, const std::string& key2, const char* field, const juce::var& v) { auto* o = new juce::DynamicObject(); o->setProperty ("t", t); o->setProperty ("key", juce::String (key2)); if (field != nullptr) o->setProperty (field, v); pu (juce::var (o)); };
+        RemoteProc::Events ev;
+        ev.loaded = [=] (int lat, const std::string& name)
+        {
+            juce::MessageManager::callAsync ([=]
+            {
+                auto sl = w.lock(); if (! sl || sl->gen.load() != g || ! sl->remote) return;
+                sl->name = name; sl->latency = lat; sl->rlive.store (sl->remote.get());
+                auto* o = new juce::DynamicObject(); o->setProperty ("t", "plugloaded"); o->setProperty ("key", juce::String (key)); o->setProperty ("name", juce::String (name)); o->setProperty ("latency", lat); o->setProperty ("isolated", true); pu (juce::var (o));
+            });
+        };
+        ev.error = [=] (const std::string& text) { juce::MessageManager::callAsync ([=] { auto sl = w.lock(); if (sl && sl->gen.load() == g) send ("plugerror", key, "error", juce::String (text)); }); };
+        ev.state = [=] (const std::string& b64) { juce::MessageManager::callAsync ([=] { auto sl = w.lock(); if (! sl || sl->gen.load() != g) return; sl->state = b64; sl->lastState = b64; send ("plugstate", key, "state", juce::String (b64)); }); };
+        ev.crashed = [=] { juce::MessageManager::callAsync ([=] { auto sl = w.lock(); if (! sl || sl->gen.load() != g) return; sl->rlive.store (nullptr); send ("plugcrash", key, nullptr, juce::var()); }); };
+        auto r = std::make_shared<RemoteProc> (std::move (ev)); std::string err;
+        if (! r->start (hostExe, d, s->state, sr, block, s->isInst, err)) { error (s->key, err); return; }
+        s->remote = r;
     }
     void error (const std::string& key, const std::string& msg)
     {
@@ -226,20 +297,23 @@ private:
     {
         std::shared_ptr<Slot> s; { std::lock_guard<std::mutex> lk (mtx); auto it = slots.find (key); if (it != slots.end()) s = it->second; }
         if (! s) return;
+        if (s->remote) { s->remote->command (le::CmdCloseEditor); return; }
         s->window.reset(); s->baseline = true; pushState (*s);
     }
     void closeAll()
     {
         std::vector<std::shared_ptr<Slot>> all; { std::lock_guard<std::mutex> lk (mtx); for (auto& kv : slots) all.push_back (kv.second); slots.clear(); }
-        for (auto& s : all) s->window.reset();
+        for (auto& s : all) { s->window.reset(); s->rlive.store (nullptr); if (s->remote) s->remote->stop(); for (auto& g : s->grave) g->stop(); }
     }
-    void timerCallback() override   // while a plug-in window is open its state is sent to the page now and then, so the project keeps what you changed
+    void timerCallback() override   // the host processes see that the engine is alive; while an in-process plug-in window is open its state goes to the page now and then
     {
+        { std::lock_guard<std::mutex> lk (mtx); for (auto& kv : slots) { if (kv.second->remote) kv.second->remote->beat(); } }
+        if (++tick % 3 != 0) return;
         std::vector<std::shared_ptr<Slot>> open; { std::lock_guard<std::mutex> lk (mtx); for (auto& kv : slots) if (kv.second->window) open.push_back (kv.second); }
         for (auto& s : open) pushState (*s);
     }
 
     Push push; juce::AudioPluginFormatManager fm; juce::File listFile;
-    std::mutex mtx; juce::Array<juce::PluginDescription> descs; std::map<std::string, std::shared_ptr<Slot>> slots; std::atomic<bool> scanning { false };
+    std::mutex mtx; juce::Array<juce::PluginDescription> descs; std::map<std::string, std::shared_ptr<Slot>> slots; std::atomic<bool> scanning { false }; std::atomic<bool> sandbox { false }; juce::File hostExe; int tick = 0;
 };
 }

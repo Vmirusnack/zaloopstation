@@ -19,6 +19,7 @@ jobs:
           g++ -O2 -std=c++17 -pthread engine/test/fx_test.cpp -o fx_test && ./fx_test
           g++ -O2 -std=c++17 -pthread engine/test/inst_test.cpp -o inst_test && ./inst_test
           g++ -O2 -std=c++17 -pthread engine/test/host_test.cpp -o host_test && ./host_test
+          g++ -O2 -std=c++17 -pthread engine/test/shm_test.cpp -o shm_test && ./shm_test
           g++ -O2 -std=c++17 synth/test/dsp_test.cpp -o dsp_test && ./dsp_test
 
   build:
@@ -43,12 +44,14 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item "build/LoopEngine_artefacts/Release/LoopEngine.exe" out/
+          Copy-Item "build/LoopPluginHost_artefacts/Release/LoopPluginHost.exe" out/
 
       - name: Collect (macOS)
         if: runner.os == 'macOS'
         run: |
           mkdir -p out
           cp build/LoopEngine_artefacts/Release/LoopEngine out/
+          cp build/LoopPluginHost_artefacts/Release/LoopPluginHost out/
 
       - uses: actions/upload-artifact@v4
         with:
