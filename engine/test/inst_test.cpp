@@ -272,6 +272,48 @@ int main()
           double lo = 1e9, hi = 0; for (int i = 6000; i + 2400 < 48000; i += 2400) { const double r = rms (L, i, i + 2400); lo = std::min (lo, r); hi = std::max (hi, r); }
           check (hi > lo * 2.0, "wt rack lfo: a cutoff sweep makes the level breathe"); }
     }
+    // 808 Bass / Kick: pitch, kick drop, glide, release, the overload curves
+    {
+        auto bass = play (InstType::E808, [] (InstSpec&) {}, 33, 100.0f / 127.0f, 2.0, 1.0);     // A1 = 55 Hz held for a second
+        check (std::fabs (zcFreq (bass, 14400, 38400) - 55.0) < 3.0, "808 bass: A1 plays at 55 Hz");
+        check (peak (bass, 0, 48000) > 0.8 && peak (bass, 0, 48000) < 0.95, "808 bass: level like the page (0.87 before the track fader and pan; the page measured 0.59 after them)");
+        check (rms (bass, 24000, 48000) < rms (bass, 2400, 14400) * 0.6, "808 bass: it decays by itself");
+        check (rms (bass, 72000, 96000) < 0.001, "808 bass: silent after the release");
+        auto held = play (InstType::E808, [] (InstSpec& p) { p.setNum ("sus", 1); }, 33, 1.0f, 1.0, 0.5);
+        check (rms (held, 20000, 23000) > rms (held, 2400, 5000) * 0.7, "808 bass: sustain 100% holds the level");
+        auto kk = play (InstType::E808, [] (InstSpec& p) { p.setStr ("mode", "kick"); p.setNum ("dive", 24); p.setNum ("divet", 34); p.setNum ("dec", 520); p.setNum ("click", 0); }, 36, 1.0f, 1.5, 0.05);
+        check (zcFreq (kk, 100, 1200) > zcFreq (kk, 9600, 19200) * 2.0, "808 kick: the pitch drops");
+        check (std::fabs (zcFreq (kk, 9600, 19200) - 65.4) < 6.0, "808 kick: it lands on the note (C2)");
+        check (rms (kk, 6000, 12000) > 0.05, "808 kick: the note length does not cut it");
+        check (rms (kk, 60000, 72000) < 0.002, "808 kick: it ends by itself");
+        // glide: A1 then E2 starting while the first still sounds
+        {
+            InstSpec p; p.init (InstType::E808); p.setNum ("gl", 130); p.setNum ("dive", 0); p.setNum ("click", 0);
+            auto in = makeInst (InstType::E808, SR); const int N = 96000; std::vector<float> L ((size_t) N), R ((size_t) N);
+            in->noteOn (33, 1.0f, p);
+            in->render (L.data(), R.data(), 24000, p);
+            in->noteOn (40, 1.0f, p);
+            in->render (L.data() + 24000, R.data() + 24000, N - 24000, p);
+            const double a = zcFreq (L, 24100, 26500), b = zcFreq (L, 44000, 60000);
+            check (a < 75.0 && a > 55.0 && std::fabs (b - 82.4) < 4.0, "808 glide: the second note slides up from the first");
+        }
+        const char* modes[] { "tanh", "hard", "fold", "tube", "fuzz", "bit", "rect" };
+        double rm[7];
+        for (int m = 0; m < 7; ++m)
+        {
+            auto s = play (InstType::E808, [&] (InstSpec& p) { p.setStr ("dm", modes[m]); p.setNum ("drive", 0.6f); p.setNum ("clip", 0.2f); }, 33, 1.0f, 1.0, 0.8);
+            rm[m] = rms (s, 4800, 24000);
+            check (finite (s, 2.0f) && rm[m] > 0.02, (std::string ("808 overload ") + modes[m] + ": finite and audible").c_str());
+        }
+        auto clean = play (InstType::E808, [] (InstSpec& p) { p.setNum ("drive", 0); p.setNum ("clip", 0); p.setNum ("wave", 0); p.setNum ("lp", 1); }, 33, 1.0f, 1.0, 0.8);
+        auto dirty = play (InstType::E808, [] (InstSpec& p) { p.setStr ("dm", "hard"); p.setNum ("drive", 0.8f); p.setNum ("clip", 0.2f); p.setNum ("lp", 1); }, 33, 1.0f, 1.0, 0.8);
+        check (highEnergy (dirty, 4800, 8192, 500) > highEnergy (clean, 4800, 8192, 500) * 20.0, "808 overload: the distortion adds harmonics");
+        double dc = 0; for (size_t i = 24000; i < 36000; ++i) dc += dirty[i]; dc /= 12000;
+        auto tube = play (InstType::E808, [] (InstSpec& p) { p.setStr ("dm", "tube"); p.setNum ("drive", 0.6f); }, 33, 1.0f, 1.0, 0.8);
+        double dct = 0; for (size_t i = 24000; i < 36000; ++i) dct += tube[i]; dct /= 12000;
+        check (std::fabs (dct) < 0.02 && std::fabs (dc) < 0.02, "808 overload: the DC filter keeps the asymmetric curve centred");
+        InstSpec sp; sp.init (InstType::E808); check (instTypeFromName ("e808") == InstType::E808 && sp.v[14] > 0.85f, "808: known by name, defaults set");
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

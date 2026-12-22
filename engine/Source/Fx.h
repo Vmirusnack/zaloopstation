@@ -1040,7 +1040,12 @@ public:
             if (passthrough) y = x;
             else
             {
-                if (mode == 1) y = std::max (-1.0f, std::min (1.0f, x * k)); else if (mode == 2) y = std::sin (x * k * 1.5708f); else y = std::tanh (x * k);
+                if (mode == 1) y = std::max (-1.0f, std::min (1.0f, x * k)); else if (mode == 2) y = std::sin (x * k * 1.5708f);
+                else if (mode == 3) y = x >= 0 ? std::tanh (x * k) : std::tanh (x * k * 0.5f) * 0.85f;                                  // tube: asymmetric
+                else if (mode == 4) y = (x < 0 ? -1.0f : 1.0f) * (1 - std::exp (-std::fabs (x) * k * 0.7f));                           // fuzz
+                else if (mode == 5) { const float L = std::max (2.0f, std::round (std::pow (2.0f, 6 - drive * 5))); y = std::round (std::tanh (x * (1 + drive * 3)) * L) / L; }   // bit crush
+                else if (mode == 6) y = std::tanh (k * 0.6f * (std::fabs (x) * 0.65f + x * 0.35f));                                     // rectify: octave up
+                else y = std::tanh (x * k);
                 y = std::max (-lim, std::min (lim, y * pre)) / lim;
             }
             curve[i] = y;

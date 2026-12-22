@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.30 (2026-12-22)
+
+### 808 Bass / Kick plays in the native engine
+- **The 808 instrument now runs in the audio engine** (Windows and Mac app, and Android), like Hard Synth and the kicks: no crackle from the page, with the track's meter, inserts and bounce as before. Bass and Kick modes, glide, the pitch drop, the click and all seven overload curves are in the engine, tuned to sound like the page's version (the level matches).
+- The overload curves Tube, Fuzz, Bit crush and Rectify were added to the engine's shared shaper next to Soft, Hard and Fold; the old instruments are unchanged.
+- An older engine that does not know the 808 yet leaves the track in the page, so nothing goes silent while the app is being updated (the 808 appears in the engine after the app update brings the new engine).
+- Tests: pitch, the pitch drop of the kick, glide, release, every overload curve, the DC filter, and a project with an 808 track sent as the page sends it.
+
 ## 1.2.29 (2026-12-22)
 
 ### 808 Bass / Kick instrument

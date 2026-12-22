@@ -248,6 +248,16 @@ int main()
         h.handle (j); h.handle ("{\"cmd\":\"seek\",\"beats\":0}"); h.handle ("{\"cmd\":\"play\"}"); std::vector<float> L, R; render (h, 300, 256, L, R);
         CHECK (rms (L, 20000, 60000) > 0.005, "a track with a Key Harmonizer insert plays");
     }
+    // 11. 808 Bass / Kick from the page's JSON (strings for the mode and the overload curve)
+    {
+        le::Host h; h.renderer.prepare (48000, 512);
+        CHECK (h.handle ("{\"cmd\":\"hello\"}").find ("\"e808\"") != std::string::npos, "hello lists the 808 instrument");
+        auto level = [&] (const char* mode, const char* dm, int note, size_t a, size_t b) {
+            const std::string j = std::string ("{\"cmd\":\"project\",\"project\":{\"bpm\":120,\"tracks\":[{\"id\":1,\"name\":\"e\",\"gain\":1,\"pan\":0,\"inst\":{\"type\":\"e808\",\"p\":{\"mode\":\"") + mode + "\",\"dm\":\"" + dm + "\",\"drive\":0.5,\"dec\":600}},\"clips\":[{\"start\":0,\"len\":8,\"notes\":[[" + std::to_string (note) + ",0,0.25,1]]}],\"fx\":[],\"sends\":{}}]}}";
+            h.handle (j); h.handle ("{\"cmd\":\"seek\",\"beats\":0}"); h.handle ("{\"cmd\":\"play\"}"); std::vector<float> L, R; render (h, 150, 256, L, R); h.handle ("{\"cmd\":\"stop\"}"); return rms (L, a, b); };
+        CHECK (level ("kick", "fold", 36, 9000, 20000) > 0.02, "an 808 kick (fold) from the page's JSON plays past the note end");
+        CHECK (level ("bass", "hard", 33, 1500, 5500) > 0.02 && level ("bass", "hard", 33, 14000, 24000) < 0.002, "an 808 bass (hard clip) from the page's JSON plays and stops with the note");
+    }
     // 8. sample-pack kick track from JSON; the sample arrives with the "sample" command (before or after the project)
     {
         auto b64 = [] (const unsigned char* d, size_t n)

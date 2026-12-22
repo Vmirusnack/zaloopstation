@@ -10419,7 +10419,7 @@ EB.avail=()=>!!(window.loopEngine&&window.loopEngine.available);
 EB.useAll=(()=>{try{return localStorage.getItem('loopstudio.nativeall')!=='0'}catch(e){return true}})();   // desktop app: play every supported track in the native engine
 EB.frozen=new Set();   // while playing: the instrument tracks that were handed to the engine when play started (the rest stays in the page)
 EB.fxDefault=['eq','comp','delay','limiter','filter','reverb','chorus','phaser','trem','dist'];   // what an engine without a list in its hello can run
-EB.fullInfo={inst:['kick','drums','hard','synth','bass','pad','keys','sfx','wt','kickpk','kbs'],fx:['eq','comp','delay','limiter','filter','reverb','chorus','phaser','trem','dist','ott','ladder','hdist','rumble','proq','keyharm','clip','imager'],sc:true,wtfx:true};
+EB.fullInfo={inst:['kick','drums','hard','synth','bass','pad','keys','sfx','wt','kickpk','kbs','e808'],fx:['eq','comp','delay','limiter','filter','reverb','chorus','phaser','trem','dist','ott','ladder','hdist','rumble','proq','keyharm','clip','imager'],sc:true,wtfx:true};
 // will the engine play this track? Before its hello arrives, assume the engine of this version (a track that turns out not to be played there gets its inserts built when it is first played by the page)
 EB.skipPage=t=>{
   try{if(!t.type||t.type==='ls'||t.type==='audio'||t.frz||EB.offline()||!EB.avail()||!EB.useAll)return false;
@@ -10501,7 +10501,7 @@ EB.kbSend=(t,pc)=>{
   const r=kbGet(t,pc,ac.sampleRate);if(!r||!r.data.length)return;EB.kbSent[id]=key;
   EB.send({cmd:'sample',id,rate:r.sr,l:EB.wtB64(r.data instanceof Float32Array?r.data:new Float32Array(r.data)),r:''});
 };
-EB.baseOk=t=>EB.autoOk(t)&&(t.type==='drums'||t.type==='hard'||t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys'||t.type==='sfx'||(t.type==='wt'&&EB.wtPlain(t))||(t.type==='kick'&&(kickP(t).src!=='pack'||EB.packReady(t)))||(t.type==='kb'&&EB.kbReady(t))||(t.type==='vsti'&&!!(t.vs&&t.vs.id)))&&EB.instKnown(EB.instType(t))&&EB.fxOk(t);
+EB.baseOk=t=>EB.autoOk(t)&&(t.type==='drums'||t.type==='hard'||t.type==='e808'||t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys'||t.type==='sfx'||(t.type==='wt'&&EB.wtPlain(t))||(t.type==='kick'&&(kickP(t).src!=='pack'||EB.packReady(t)))||(t.type==='kb'&&EB.kbReady(t))||(t.type==='vsti'&&!!(t.vs&&t.vs.id)))&&EB.instKnown(EB.instType(t))&&EB.fxOk(t);
 /* Tracks that a sidechain ties together (a compressor and the track it listens to, or that track and everything sent to a bus whose compressor listens to it) are
    in the engine together or not at all: the key signal only exists on the side where the key track plays. */
 EB.scGroup=t=>{
@@ -10544,6 +10544,7 @@ EB.instParams=t=>{
   if(t.type==='kick'&&kickP(t).src==='pack'){const k=kickP(t),it=KICK_PACK.find(x=>x.n===k.pk)||{key:'F'};const f=EB.packFit(t);return {pk:f.id,key:KEY_PC[it.key],tune:k.tune||0,plen:(k.plen||400)*(f.sb?f.q:1),drive:k.drive||0,clip:k.clip||0,mode:k.mode||'tanh'}}
   if(t.type==='kick'){const k=kickP(t),o={};['punch','sweep','len','click','tail','tlen','tune','drive','clip','mode'].forEach(x=>o[x]=k[x]);return o}
   if(t.type==='hard')return Object.assign({},hardP(t));
+  if(t.type==='e808')return Object.assign({},E8_DEF,t.e8||{});
   if(t.type==='sfx')return Object.assign({},SFX_DEF,t.sx||{});
   if(t.type==='wt'){const w=WTP(t);return {cfg:Object.assign(wtCfg(t),{fx:EB.wtFx(t)}),drive:w.drive||0,clip:w.clip||0,mode:w.mode||'tanh'}}
   if(t.type==='synth'||t.type==='bass'||t.type==='pad'||t.type==='keys')return {wave:t.wave||'sawtooth',cutoff:t.cutoff==null?.5:t.cutoff,rel:t.rel==null?.25:t.rel};
