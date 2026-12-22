@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.29 (2026-12-22)
+
+### 808 Bass / Kick instrument
+- **New instrument 808 Bass / Kick** (Add track menu, Library → Instruments). A sine sub with a pitch drop, a little triangle, a click and a tone filter, through the oversampled shaper of the track.
+- **Two modes in one plug-in.** **Bass** holds the note, the 808 decays by itself, the end of the note releases it, and **Glide** slides from the previous note when the notes overlap. **Kick** plays a one-shot kick whatever the note length, so a kick can sit right in the sequencer of this track (tune it by the note, C2 is a good start).
+- **Seven overload modes:** Soft clip, Hard clip, Wave fold, Tube (warm), Fuzz, Bit crush and Rectify (octave up), with Overload and Clip amounts. A DC filter after the shaper keeps the asymmetric curves clean.
+- **14 presets:** 808 Classic, Trap sub, Slide 808, Distorted, Fuzz, Fold, Tube, Crushed, Growl, 808 Kick, Boom kick, Hard 808 kick, Gabber 808 kick, Fold kick.
+- The sound is made in the page for now (also in the export and the bounce); the native engine does not play this instrument yet.
+
 ## 1.2.28 (2026-12-15)
 
 ### Third-party VST3 plug-ins in their own processes, like Bitwig (stage 3)
