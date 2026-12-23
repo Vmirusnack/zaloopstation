@@ -20,6 +20,7 @@ jobs:
           g++ -O2 -std=c++17 -pthread engine/test/inst_test.cpp -o inst_test && ./inst_test
           g++ -O2 -std=c++17 -pthread engine/test/host_test.cpp -o host_test && ./host_test
           g++ -O2 -std=c++17 -pthread engine/test/shm_test.cpp -o shm_test && ./shm_test
+          g++ -O2 -std=c++17 -pthread engine/test/e808_parity_test.cpp -o e808_parity_test && ./e808_parity_test
           g++ -O2 -std=c++17 synth/test/dsp_test.cpp -o dsp_test && ./dsp_test
 
   build:

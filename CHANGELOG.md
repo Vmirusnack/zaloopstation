@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.31 (2026-12-23)
+
+### 808 Bass / Kick: a deeper sound (page and engine)
+- **New sound controls** for the 808 (the editor window for them follows in the next version): waveform **Sine / Triangle / Hybrid / Saturated**, **Noise** layer, amp **Attack**, **Fine** tune in cents, **Keytrack** off (every note plays one pitch), **Octave**, **pitch attack**, three **glide curves** (exponential, linear, S-curve) and a **voice mode** (Mono without glide, Legato glide on overlapping notes, Glide on every note).
+- **Overload:** new **Tape** curve, plus **Crush** (steps after the curve), **Warmth** (even harmonics) and **Mix** (dry against shaped), and a **Clipper** after the filter with **Soft** and **Hard** clip and a **Ceiling**, and an **Output** level.
+- **Tone:** filter **Resonance**, a **12 or 24 dB** slope and three low-end boosts at **40 Hz (Sub), 80 Hz (Punch) and 150 Hz (Body)**.
+- The native engine plays all of it and matches the page: a new test renders 25 settings in the page's Web Audio and compares the engine's output with them (within about 1 %), and it runs in the engine build.
+- Sounds saved with 1.2.29 and 1.2.30 play exactly as before (the new controls start neutral).
+
 ## 1.2.30 (2026-12-22)
 
 ### 808 Bass / Kick plays in the native engine

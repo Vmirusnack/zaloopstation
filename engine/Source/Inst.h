@@ -18,7 +18,8 @@ inline const std::vector<PDef>& instDefs (InstType t)
                { "dive", 0 }, { "divet", 80 }, { "vib", 0 }, { "vrate", 5.5f }, { "drive", 0.3f }, { "clip", 0.2f }, { "mode", 0 }, { "atk", 4 }, { "dec", 250 }, { "sus", 0.8f }, { "rel", 0.2f } };
     // the four basic instruments of the page share three parameters: waveform, cutoff (0-1) and release (seconds)
     static const std::vector<PDef> sfx { { "kind", 0 }, { "tone", 0.35f }, { "res", 2.5f }, { "lvl", 0.8f } };
-    static const std::vector<PDef> e808 { { "mode", 0 }, { "wave", 0.1f }, { "tune", 0 }, { "dive", 4 }, { "divet", 25 }, { "click", 0.12f }, { "dec", 1400 }, { "sus", 0 }, { "rel", 90 }, { "gl", 0 }, { "lp", 0.9f }, { "drive", 0.15f }, { "clip", 0.1f }, { "dm", 0 }, { "vol", 0.9f } };   // 808: mode 0 bass / 1 kick, times in ms, dm = overload curve (see Shaper)
+    static const std::vector<PDef> e808 { { "mode", 0 }, { "wave", 0.1f }, { "tune", 0 }, { "dive", 4 }, { "divet", 25 }, { "click", 0.12f }, { "dec", 1400 }, { "sus", 0 }, { "rel", 90 }, { "gl", 0 }, { "lp", 0.9f }, { "drive", 0.15f }, { "clip", 0.1f }, { "dm", 0 }, { "vol", 0.9f },
+        { "sh", 0 }, { "noise", 0 }, { "atk", 1.5f }, { "fine", 0 }, { "kt", 1 }, { "oct", 0 }, { "dat", 0 }, { "gc", 0 }, { "vm", 1 }, { "res", 0 }, { "slope", 0 }, { "sub", 0.5f }, { "punch", 0.5f }, { "body", 0.5f }, { "crush", 0 }, { "warm", 0 }, { "mix", 1 }, { "soft", 0 }, { "hard", 0 }, { "ceil", 1 }, { "out", 1 } };   // 808: mode 0 bass / 1 kick, times in ms, dm = overload curve (see Shaper)
     static const std::vector<PDef> kpk { { "pk", 1 }, { "key", 5 }, { "tune", 0 }, { "plen", 400 }, { "drive", 0 }, { "clip", 0 }, { "mode", 0 } };   // sample-pack kick: sample number, its key (0-11), tune in semitones, length in ms, shaper
     static const std::vector<PDef> kbd { { "base", 1000 }, { "root", -1 }, { "vol", 1 } };   // Kick Builder: the page renders one kick per pitch class (samples base+0..11); root -1 = pitch by the note, else fixed
     static const std::vector<PDef> wtd { { "drive", 0 }, { "clip", 0 }, { "mode", 0 } };   // the shaper after the synth; everything else is in InstSpec::wt
@@ -131,7 +132,7 @@ struct Sample { double rate = 48000; std::vector<float> l, r; };
 struct InstSpec
 {
     InstType type = InstType::None;
-    std::array<float, 32> v {};
+    std::array<float, 40> v {};
     std::string plug, plugState;                     // a plug-in instrument (type "vsti"): its identifier from the scan and the state the page keeps (base64)
     std::shared_ptr<const WtCfg> wt;                 // Wavetable synth: the whole patch (parsed once when the project arrives)
     std::shared_ptr<const WtTable> tab[2];           // Wavetable synth: the two oscillator tables
@@ -146,7 +147,8 @@ struct InstSpec
         if (type == InstType::E808)
         {
             if (key == "mode") x = s == "kick" ? 1.0f : 0.0f;
-            else if (key == "dm") { static const char* m[] { "tanh", "hard", "fold", "tube", "fuzz", "bit", "rect" }; for (int i = 0; i < 7; ++i) if (s == m[i]) x = (float) i; }
+            else if (key == "dm") { static const char* m[] { "tanh", "hard", "fold", "tube", "fuzz", "bit", "rect", "tape" }; for (int i = 0; i < 8; ++i) if (s == m[i]) x = (float) i; }
+            else if (key == "sh") { static const char* m[] { "sine", "tri", "hybrid", "sat" }; for (int i = 0; i < 4; ++i) if (s == m[i]) x = (float) i; }
             else return false;
             return setNum (key, x);
         }
@@ -239,21 +241,62 @@ private:
     Voice cur, fade; Shaper shaper;
 };
 
-// ---- 808 Bass / Kick: a sine sub (plus a little triangle) with a pitch drop, glide between overlapping notes and a click, then the shared shaper,
-//      a 12 Hz high-pass (DC of the asymmetric curves) and a low-pass tone filter. Mode 0 Bass holds the note, mode 1 Kick is a one-shot. Same sound as the page's e8Voice. ----
+// ---- 808 Bass / Kick: a sine / triangle / hybrid / saturated sub (plus noise and a click) with a pitch attack and drop, three glide curves, keytrack, octave and fine tune;
+//      then the overload shaper (mode, warmth, crush, mix), three low-end boosts (40 / 80 / 150 Hz), a 12 Hz high-pass, a 12 or 24 dB tone filter with resonance and a clipper.
+//      Mode 0 Bass holds the note, mode 1 Kick is a one-shot. The formulas are the page's e8Voice / e8Curve / e8Clipper. ----
+namespace e8
+{
+    constexpr int N = 4096;
+    inline bool curve (const InstSpec& p, float* c)                          // false: no shaping (identity)
+    {
+        const float dr = p.v[11], cl = p.v[12], cr = p.v[29], wm = p.v[30], mx = p.v[31]; const int mode = (int) p.v[13];
+        if (dr < 0.01f && cl < 0.01f && cr < 0.01f && wm < 0.01f) return false;
+        const float k = mode == 2 ? 1 + dr * 7 : 1 + dr * dr * 60, lim = 1 - cl * 0.5f, pre = 1 + cl * 1.5f; const bool lin = dr < 0.01f && cl < 0.01f;
+        for (int i = 0; i < N; ++i)
+        {
+            const float x = (float) i / (N - 1) * 2 - 1, xi = x + wm * 0.3f * x * x; float y;
+            if (lin) y = xi;
+            else
+            {
+                if (mode == 1) y = std::max (-1.0f, std::min (1.0f, xi * k));
+                else if (mode == 2) y = std::sin (xi * k * 1.5708f);
+                else if (mode == 3) y = xi >= 0 ? std::tanh (xi * k) : std::tanh (xi * k * 0.5f) * 0.85f;
+                else if (mode == 4) y = (xi < 0 ? -1.0f : 1.0f) * (1 - std::exp (-std::fabs (xi) * k * 0.7f));
+                else if (mode == 5) { const float L = std::max (2.0f, std::round (std::pow (2.0f, 6 - dr * 5))); y = std::round (std::tanh (xi * (1 + dr * 3)) * L) / L; }
+                else if (mode == 6) y = std::tanh (k * 0.6f * (std::fabs (xi) * 0.65f + xi * 0.35f));
+                else if (mode == 7) y = std::atan (xi * k * 1.3f) / 1.5708f;
+                else y = std::tanh (xi * k);
+                y = std::max (-lim, std::min (lim, y * pre)) / lim;
+            }
+            if (cr > 0.01f) { const float Lq = std::pow (2.0f, 10 - cr * 8); y = std::round (y * Lq) / Lq; }
+            c[i] = x * (1 - mx) + y * mx;
+        }
+        return true;
+    }
+    inline bool clipper (const InstSpec& p, float* c)
+    {
+        const float so = p.v[32], ha = p.v[33]; if (so < 0.01f && ha < 0.01f) return false;
+        const float ks = 1 + so * 1.5f, kh = 1 + ha * 3;
+        for (int i = 0; i < N; ++i) { float y = (float) i / (N - 1) * 2 - 1; if (so >= 0.01f) y = std::tanh (y * ks) / std::tanh (ks); if (ha >= 0.01f) y = std::max (-1.0f, std::min (1.0f, y * kh)); c[i] = y; }
+        return true;
+    }
+}
 class E808Inst : public Inst
 {
 public:
-    void prepare (double s) override { Inst::prepare (s); hp.reset(); lp.reset(); hp.set (Biquad::HP, sr, 12.0, qDb (1.0)); lpF = -1; }
+    void prepare (double s) override { Inst::prepare (s); hp.reset(); lp.reset(); lp2.reset(); for (auto& b : pk) b.reset(); hp.set (Biquad::HP, sr, 12.0, qDb (1.0)); sig[0] = -1; }
     void noteOn (int pitch, float vel, const InstSpec& p) override
     {
-        const bool kick = p.v[0] > 0.5f;
-        const double f = mtofD (pitch) * std::pow (2.0, p.v[2] / 12.0);
-        const bool leg = ! kick && p.v[9] > 1.0f && prevValid && (prevOpen || clock < prevEnd + 0.03) && clock - prevT < 8.0;
+        const bool kick = p.v[0] > 0.5f; const int sh = (int) p.v[15], vm = (int) p.v[23], gc = (int) p.v[22];
+        const int note = (p.v[19] < 0.5f ? 36 : pitch) + 12 * (int) std::lround (p.v[20]);
+        const double f = mtofD (note) * std::pow (2.0, p.v[2] / 12.0 + p.v[18] / 1200.0);
+        const bool leg = ! kick && vm > 0 && p.v[9] > 1.0f && prevValid && (vm == 2 || prevOpen || clock < prevEnd + 0.03) && clock - prevT < 8.0;
         if (cur.on) { fade = cur; fade.killing = true; fade.killK = std::exp (-1.0 / ((fade.kick ? 0.004 : 0.006) * sr)); fade.kill = 1; }
-        Voice v; v.on = true; v.kick = kick; v.pitch = pitch; v.g = std::pow (std::max (0.0f, vel), 1.2f);
+        Voice v; v.on = true; v.kick = kick; v.pitch = pitch; v.g = std::pow (std::max (0.0f, vel), 1.2f); v.sh = sh;
         v.f = f; v.f0 = leg ? prevF : f * std::pow (2.0, p.v[3] / 12.0); v.tcF = std::max (0.003, (leg ? p.v[9] : p.v[4]) / 3000.0);
-        v.wave = p.v[1] * 0.8; v.click = p.v[5]; v.cg = p.v[5] * 0.9 * v.g;
+        v.leg = leg; v.gc = gc; v.gl = std::max (0.001, p.v[9] / 1000.0); v.da = (leg ? 0.0 : p.v[21] / 1000.0); if (v.da <= 0.0005) v.da = 0;
+        v.g1 = sh == 1 ? 0.0 : sh == 2 ? 0.7 : 1.0; v.g2 = sh == 1 ? 1.0 : sh == 2 ? 0.7 : p.v[1] * 0.8; v.noise = p.v[16] * 0.35;
+        v.click = p.v[5]; v.cg = p.v[5] * 0.9 * v.g; v.atk = std::max (0.0005, (double) p.v[17] / 1000.0);
         v.amp = 0.7 * v.g * p.v[14]; v.tauE = std::max (0.01, (double) p.v[6] / 5000.0); v.T = kick ? 0.0 : v.amp * p.v[7]; v.rt = std::max (0.01, (double) p.v[8] / 1000.0);
         v.end = kick ? p.v[6] / 1000.0 * 1.5 + 0.12 : 1e9;
         cur = v;
@@ -268,35 +311,57 @@ public:
     {
         std::memset (L, 0, sizeof (float) * (size_t) n);
         voiceRender (cur, L, n); voiceRender (fade, L, n);
-        shaper.setCurve (p.v[11], p.v[12], (int) p.v[13]);
+        const float sg[8] { p.v[11], p.v[12], p.v[13], p.v[29], p.v[30], p.v[31], p.v[32], p.v[33] };
+        if (sig[0] < 0 || std::memcmp (sg, sig, sizeof sg) != 0)
+        {
+            std::memcpy (sig, sg, sizeof sg); ++cid;
+            if (e8::curve (p, c1)) shaper.setRaw (c1, e8::N, cid * 2); else shaper.setCurve (0, 0, 0);
+            if (e8::clipper (p, c2)) clip.setRaw (c2, e8::N, cid * 2 + 1); else clip.setCurve (0, 0, 0);
+        }
         shaper.process (L, n, 0);
-        const double fl = std::min (20000.0, 120.0 * std::pow (166.0, (double) p.v[10]));
-        if (fl != lpF) { lpF = fl; lp.set (Biquad::LP, sr, fl, qDb (0.7)); }
-        for (int i = 0; i < n; ++i) { L[i] = (float) (lp.run (0, hp.run (0, (double) L[i])) * 0.75); R[i] = L[i]; }
+        const float eq[5] { p.v[26], p.v[27], p.v[28], p.v[10], p.v[24] * 100 + p.v[25] };
+        if (std::memcmp (eq, eqSig, sizeof eq) != 0)
+        {
+            std::memcpy (eqSig, eq, sizeof eq); const double fq[3] { 40, 80, 150 };
+            for (int i = 0; i < 3; ++i) pk[i].set (Biquad::Peak, sr, fq[i], 1.0, (eq[i] - 0.5) * 18.0);
+            const double fl = std::min (20000.0, 120.0 * std::pow (166.0, (double) p.v[10]));
+            lp.set (Biquad::LP, sr, fl, qDb (0.7 + p.v[24] * 18.0)); lp2.set (Biquad::LP, sr, p.v[25] > 0.5f ? fl : 20000.0, qDb (0.7));
+        }
+        const double outG = 0.75 * p.v[35] * std::pow (10.0, (double) p.v[34] - 1.0);
+        for (int i = 0; i < n; ++i)
+        {
+            double x = L[i]; for (auto& b : pk) x = b.run (0, x);
+            L[i] = (float) lp2.run (0, lp.run (0, hp.run (0, x)));
+        }
+        clip.process (L, n, 0);
+        for (int i = 0; i < n; ++i) { L[i] = (float) (L[i] * outG); R[i] = L[i]; }
         clock += (double) n / sr;
     }
 private:
     struct Voice
     {
-        bool on = false, killing = false, kick = false; int pitch = 0; double g = 1, f = 50, f0 = 50, tcF = .01, wave = .1, click = .1, cg = 0, amp = .6, tauE = .28, T = 0, rt = .09, end = 1e9, tOff = -1;
-        double t = 0, ph = 0, kill = 1, killK = .99; unsigned rng = 12345; double hpz = 0, hpx = 0;
+        bool on = false, killing = false, kick = false, leg = false; int pitch = 0, sh = 0, gc = 0; double g = 1, f = 50, f0 = 50, tcF = .01, gl = .1, da = 0, g1 = 1, g2 = .1, noise = 0, click = .1, cg = 0, atk = .0015, amp = .6, tauE = .28, T = 0, rt = .09, end = 1e9, tOff = -1;
+        double t = 0, ph = 0, kill = 1, killK = .99; unsigned rng = 12345; double hpz = 0, hpx = 0, nz = 0, nx = 0;
     };
     void voiceRender (Voice& v, float* out, int n)
     {
         if (! v.on) return;
-        const double dt = 1.0 / sr, hpA = std::exp (-2.0 * kPiD * 1800.0 / sr);
+        const double dt = 1.0 / sr, hpA = std::exp (-2.0 * kPiD * 1800.0 / sr), nA = std::exp (-2.0 * kPiD * 300.0 / sr);
         for (int i = 0; i < n; ++i)
         {
-            const double t = v.t;
-            const double f = v.f + (v.f0 - v.f) * std::exp (-t / v.tcF);
+            const double t = v.t; double f;
+            if (v.leg) { if (v.gc == 1) f = t < v.gl ? v.f0 + (v.f - v.f0) * t / v.gl : v.f; else if (v.gc == 2) { const double u = std::min (1.0, t / v.gl); f = v.f0 + (v.f - v.f0) * u * u * (3 - 2 * u); } else f = v.f + (v.f0 - v.f) * std::exp (-t / v.tcF); }
+            else if (v.da > 0) f = t < v.da ? v.f + (v.f0 - v.f) * t / v.da : v.f + (v.f0 - v.f) * std::exp (-(t - v.da) / v.tcF);
+            else f = v.f + (v.f0 - v.f) * std::exp (-t / v.tcF);
             v.ph += f * dt; v.ph -= std::floor (v.ph);
-            const double tri = v.ph < 0.25 ? 4 * v.ph : v.ph < 0.75 ? 2 - 4 * v.ph : 4 * v.ph - 4;
-            double s = std::sin (2 * kPiD * v.ph) + v.wave * tri;
-            s *= t < 0.0015 ? v.amp * t / 0.0015 : v.T + (v.amp - v.T) * std::exp (-(t - 0.0015) / v.tauE);
+            const double tri = v.ph < 0.25 ? 4 * v.ph : v.ph < 0.75 ? 2 - 4 * v.ph : 4 * v.ph - 4, sn = std::sin (2 * kPiD * v.ph);
+            double s = v.g1 * (v.sh == 3 ? std::tanh (sn * 2.2) / 0.97574 : sn) + v.g2 * tri;
+            if (v.noise > 0.0003) { v.rng = v.rng * 1664525u + 1013904223u; const double w = (double) (int) v.rng / 2147483648.0; const double h = nA * (v.nz + w - v.nx); v.nz = h; v.nx = w; s += h * v.noise; }
+            s *= t < v.atk ? v.amp * t / v.atk : v.T + (v.amp - v.T) * std::exp (-(t - v.atk) / v.tauE);
             if (v.click > 0.01 && t < 0.03)
             {
-                v.rng = v.rng * 1664525u + 1013904223u; const double nz = (double) (int) v.rng / 2147483648.0;
-                const double hpv = hpA * (v.hpz + nz - v.hpx); v.hpz = hpv; v.hpx = nz;
+                v.rng = v.rng * 1664525u + 1013904223u; const double w = (double) (int) v.rng / 2147483648.0;
+                const double hpv = hpA * (v.hpz + w - v.hpx); v.hpz = hpv; v.hpx = w;
                 const double ce = t < 0.012 && v.cg > 0.001 ? v.cg * std::pow (0.001 / v.cg, t / 0.012) : 0.0;
                 s += hpv * ce;
             }
@@ -309,7 +374,8 @@ private:
             v.t += dt;
         }
     }
-    Voice cur, fade; Shaper shaper; Biquad hp, lp; double lpF = -1, clock = 0, prevF = 50, prevT = 0, prevEnd = 0; bool prevValid = false, prevOpen = false;
+    Voice cur, fade; Shaper shaper, clip; Biquad hp, lp, lp2, pk[3]; float c1[e8::N] {}, c2[e8::N] {}, sig[8] { -1 }, eqSig[5] { -1, -1, -1, -1, -1 }; int cid = 0;
+    double clock = 0, prevF = 50, prevT = 0, prevEnd = 0; bool prevValid = false, prevOpen = false;
 };
 
 // ---- Sample-pack kick: a tuned kick sample, pitched by the note's distance from the sample's key, choked by the next hit, then the shared shaper -----------

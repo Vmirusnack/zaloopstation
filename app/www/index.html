@@ -5374,7 +5374,7 @@ function initWelcome(){
 const HARD_TYPES=['kick','kb','hard','e808','wt','sfx'];
 const isHardType=t=>HARD_TYPES.includes(t.type);
 const isShaped=t=>t.type==='kick'||t.type==='hard'||t.type==='e808'||t.type==='wt';
-const voutGain=t=>t.type==='hard'?.4:t.type==='e808'?.75:.5;
+const voutGain=t=>t.type==='hard'?.4:t.type==='e808'?.75*(t.e8&&t.e8.out!=null?t.e8.out:1)*Math.pow(10,((t.e8&&t.e8.ceil!=null?t.e8.ceil:1)-1)):.5;   // 808: output level and the clipper ceiling (0 to -20 dB)
 
 /* ---------------- shared distortion curve ---------------- */
 function driveCurve(dr,cl,mode){
@@ -5397,13 +5397,24 @@ function driveCurve(dr,cl,mode){
 }
 function applyDrive(t){
   if(!t.ch||!t.ch.vws)return;const o=t.type==='kick'?kickP(t):t.type==='wt'?WTP(t):t.type==='e808'?e8P(t):hardP(t);
-  t.ch.vws.curve=driveCurve(o.drive,o.clip,t.type==='e808'?o.dm:o.mode);
-  if(t.ch.vlp&&t.type==='e808')t.ch.vlp.frequency.value=Math.min(20000,120*Math.pow(166,o.lp==null?.9:o.lp));
+  if(t.type==='e808'){e8Apply(t);return}
+  t.ch.vws.curve=driveCurve(o.drive,o.clip,o.mode);
+}
+function e8Apply(t){      // the 808's drive curve, the three low-end boosts, the tone filter (12 or 24 dB), the clipper and the output level
+  const ch=t.ch,e=e8Cfg(t);if(!ch||!ch.vlp)return;
+  ch.vws.curve=e8Curve(e);ch.vcl.curve=e8Clipper(e);
+  [e.sub,e.punch,e.body].forEach((v,i)=>{ch.vp[i].gain.value=((v==null?.5:v)-.5)*18});
+  const fl=Math.min(20000,120*Math.pow(166,e.lp));ch.vlp.frequency.value=fl;ch.vlp.Q.value=.7+(e.res||0)*18;
+  ch.vlp2.frequency.value=e.slope?fl:20000;ch.vlp2.Q.value=.7;
+  ch.vout.gain.value=voutGain(t);
 }
 function hardChainNodes(t,ch){ // called from buildChain
   ch.vin=ac.createGain();ch.vws=ac.createWaveShaper();ch.vws.oversample='4x';ch.vout=ac.createGain();ch.vout.gain.value=voutGain(t);
   ch.vin.connect(ch.vws);
-  if(t.type==='e808'){ch.vhp=ac.createBiquadFilter();ch.vhp.type='highpass';ch.vhp.frequency.value=12;ch.vlp=ac.createBiquadFilter();ch.vlp.type='lowpass';ch.vlp.Q.value=.7;ch.vws.connect(ch.vhp);ch.vhp.connect(ch.vlp);ch.vlp.connect(ch.vout)}   // 808: remove the DC of the overload and shape the tone
+  if(t.type==='e808'){
+    const bq=(ty,fr,q)=>{const b=ac.createBiquadFilter();b.type=ty;b.frequency.value=fr;b.Q.value=q;return b};
+    ch.vp=[40,80,150].map(fr=>bq('peaking',fr,1));ch.vhp=bq('highpass',12,1);ch.vlp=bq('lowpass',20000,.7);ch.vlp2=bq('lowpass',20000,.7);ch.vcl=ac.createWaveShaper();ch.vcl.oversample='4x';
+    let n=ch.vws;[...ch.vp,ch.vhp,ch.vlp,ch.vlp2,ch.vcl].forEach(x=>{n.connect(x);n=x});n.connect(ch.vout)}   // 808: remove the DC of the overload and shape the tone
   else ch.vws.connect(ch.vout);
   ch.vout.connect(ch.in);
 }
@@ -5541,7 +5552,9 @@ function hardVoice(t,p,when,vel){
    A sine sub with a pitch drop, glide between notes, a click and a choice of overload curves. Mode Bass holds the note (the
    808 decays by itself, the note end releases it); mode Kick plays a one-shot kick and ignores the note length.
    The sound goes through the shared oversampled shaper of the track (ch.vin -> ch.vws -> high-pass -> low-pass -> ch.vout). */
-const E8_DEF={mode:'bass',wave:.1,tune:0,dive:4,divet:25,click:.12,dec:1400,sus:0,rel:90,gl:0,lp:.9,drive:.15,clip:.1,dm:'tanh',vol:.9};
+const E8_DEF={mode:'bass',wave:.1,tune:0,dive:4,divet:25,click:.12,dec:1400,sus:0,rel:90,gl:0,lp:.9,drive:.15,clip:.1,dm:'tanh',vol:.9,
+  sh:'sine',noise:0,atk:1.5,fine:0,kt:1,oct:0,dat:0,gc:0,vm:1,res:0,slope:0,sub:.5,punch:.5,body:.5,crush:0,warm:0,mix:1,soft:0,hard:0,ceil:1,out:1};
+const E8_SHAPES={sine:'Sine',tri:'Triangle',hybrid:'Hybrid',sat:'Saturated'};
 const E8_PRE={
   classic:{mode:'bass'},
   trap:{mode:'bass',dec:3200,sus:.3,rel:160,drive:.22,wave:.05,dive:3},
@@ -5559,7 +5572,7 @@ const E8_PRE={
   foldkick:{mode:'kick',dive:26,divet:30,dec:450,click:.35,drive:.55,clip:.2,dm:'fold',wave:0}
 };
 const E8_NAMES={classic:'808 Classic',trap:'Trap sub (long)',slide:'Slide 808 (glide)',dist:'Distorted 808',fuzz:'Fuzz 808',fold:'Fold 808',tube:'Tube 808',crush:'Crushed 808',growl:'Growl 808 (rectify)',kick:'808 Kick',boom:'Boom kick (long)',hardkick:'Hard 808 kick',gabber:'Gabber 808 kick',foldkick:'Fold kick'};
-const E8_MODES={tanh:'Soft clip',hard:'Hard clip',fold:'Wave fold',tube:'Tube (warm)',fuzz:'Fuzz',bit:'Bit crush',rect:'Rectify (octave up)'};
+const E8_MODES={tanh:'Soft clip',hard:'Hard clip',fold:'Wave fold',tube:'Tube (warm)',fuzz:'Fuzz',bit:'Bit crush',rect:'Rectify (octave up)',tape:'Tape'};
 const E8_SPEC=[
   {k:'tune',label:'Tune',min:-12,max:12,def:0,u:'st'},{k:'wave',label:'Tri mix',min:0,max:1,def:.1,u:'pct'},
   {k:'dive',label:'Pitch drop',min:0,max:36,def:4,u:'st'},{k:'divet',label:'Drop time',min:5,max:300,def:25,log:1,u:'ms'},
@@ -5568,31 +5581,71 @@ const E8_SPEC=[
   {k:'gl',label:'Glide',min:0,max:500,def:0,u:'ms',b:1},{k:'lp',label:'Tone',min:0,max:1,def:.9,u:'pct'},
   {k:'drive',label:'Overload',min:0,max:1,def:.15,u:'pct'},{k:'clip',label:'Clip',min:0,max:1,def:.1,u:'pct'},{k:'vol',label:'Level',min:0,max:1,def:.9,u:'pct'}];
 const e8P=t=>t.e8||(t.e8=Object.assign({},E8_DEF));
-function e8Voice(t,p,when,vel){
-  const e=e8P(t),kick=e.mode==='kick',v=Math.pow(vel/127,1.2),out=t.ch.vin||t.ch.in;
-  const f=mtof(p)*Math.pow(2,(e.tune||0)/12),prev=t._e8;
-  const leg=!kick&&e.gl>1&&prev&&(prev.open||when<prev.end+.03)&&when-prev.t<8;     // a note that starts while the last one still sounds slides from it
-  if(t._kv){try{t._kv.kill(when)}catch(x){}}                                           // monophonic: a new note chokes the old one
-  const o1=osc('sine',f,0,when),o2=osc('triangle',f,0,when),g2=ac.createGain(),env=ac.createGain(),rel=ac.createGain(),all=[o1,o2];
-  g2.gain.value=(e.wave||0)*.8;o1.connect(env);o2.connect(g2);g2.connect(env);
-  const f0=leg?prev.f:f*Math.pow(2,(e.dive||0)/12),tc=Math.max(.003,(leg?e.gl:e.divet)/3000);
-  [o1,o2].forEach(o=>{o.frequency.cancelScheduledValues(when);o.frequency.setValueAtTime(f0,when);if(f0!==f)o.frequency.setTargetAtTime(f,when,tc)});
+/* the overload curve of the 808: the mode, then warmth (asymmetry before it), crush (steps after it) and mix (dry against shaped); the clipper after the filters */
+function e8Curve(o){
+  const dr=o.drive||0,cl=o.clip||0,mode=o.dm||'tanh',cr=o.crush||0,wm=o.warm||0,mx=o.mix==null?1:o.mix,N=4096,c=new Float32Array(N);
+  if(dr<.01&&cl<.01&&cr<.01&&wm<.01)return null;
+  const k=mode==='fold'?1+dr*7:1+dr*dr*60,lim=1-cl*.5,pre=1+cl*1.5,lin=dr<.01&&cl<.01;
+  for(let i=0;i<N;i++){
+    const x=i/(N-1)*2-1,xi=x+wm*.3*x*x;let y;
+    if(lin)y=xi;
+    else{
+      if(mode==='hard')y=Math.max(-1,Math.min(1,xi*k));
+      else if(mode==='fold')y=Math.sin(xi*k*1.5708);
+      else if(mode==='tube')y=xi>=0?Math.tanh(xi*k):Math.tanh(xi*k*.5)*.85;
+      else if(mode==='fuzz')y=Math.sign(xi)*(1-Math.exp(-Math.abs(xi)*k*.7));
+      else if(mode==='bit'){const L=Math.max(2,Math.round(Math.pow(2,6-dr*5)));y=Math.round(Math.tanh(xi*(1+dr*3))*L)/L}
+      else if(mode==='rect')y=Math.tanh(k*.6*(Math.abs(xi)*.65+xi*.35));
+      else if(mode==='tape')y=Math.atan(xi*k*1.3)/1.5708;
+      else y=Math.tanh(xi*k);
+      y=Math.max(-lim,Math.min(lim,y*pre))/lim;
+    }
+    if(cr>.01){const Lq=Math.pow(2,10-cr*8);y=Math.round(y*Lq)/Lq}
+    c[i]=x*(1-mx)+y*mx;
+  }
+  return c;
+}
+function e8Clipper(o){
+  const so=o.soft||0,ha=o.hard||0,N=4096;if(so<.01&&ha<.01)return null;
+  const c=new Float32Array(N),ks=1+so*1.5,kh=1+ha*3;
+  for(let i=0;i<N;i++){let y=i/(N-1)*2-1;if(so>=.01)y=Math.tanh(y*ks)/Math.tanh(ks);if(ha>=.01)y=Math.max(-1,Math.min(1,y*kh));c[i]=y}
+  return c;
+}
+const E8_SAT=(()=>{const c=new Float32Array(1025);for(let i=0;i<1025;i++)c[i]=Math.tanh((i/1024*2-1)*2.2)/Math.tanh(2.2);return c})();
+function e8Voice(t,p0,when,vel){
+  const e=e8Cfg(t),kick=e.mode==='kick',v=Math.pow(vel/127,1.2),out=t.ch.vin||t.ch.in,sh=e.sh||'sine';
+  const p=(e.kt===0?36:p0)+12*(e.oct||0),f=mtof(p)*Math.pow(2,(e.tune||0)/12+(e.fine||0)/1200),prev=t._e8,vm=e.vm==null?1:e.vm;
+  const leg=!kick&&vm>0&&e.gl>1&&prev&&(vm===2||prev.open||when<prev.end+.03)&&when-prev.t<8;     // a note that starts while the last one still sounds (or any note in Glide mode) slides from it
+  if(t._kv){try{t._kv.kill(when)}catch(x){}}                                                       // monophonic: a new note chokes the old one
+  const o1=osc('sine',f,0,when),o2=osc('triangle',f,0,when),g1=ac.createGain(),g2=ac.createGain(),env=ac.createGain(),rel=ac.createGain(),all=[o1,o2];
+  g1.gain.value=sh==='tri'?0:sh==='hybrid'?.7:1;g2.gain.value=sh==='tri'?1:sh==='hybrid'?.7:(e.wave||0)*.8;
+  if(sh==='sat'){const ws=ac.createWaveShaper();ws.curve=E8_SAT;o1.connect(ws);ws.connect(g1)}else o1.connect(g1);
+  g1.connect(env);o2.connect(g2);g2.connect(env);
+  const f0=leg?prev.f:f*Math.pow(2,(e.dive||0)/12),tc=Math.max(.003,(leg?e.gl:e.divet)/3000),gc=e.gc|0,gl=Math.max(.001,(e.gl||0)/1000),da=(e.dat||0)/1000;
+  [o1,o2].forEach(o=>{const fr=o.frequency;fr.cancelScheduledValues(when);
+    if(leg&&gc===1){fr.setValueAtTime(f0,when);fr.linearRampToValueAtTime(f,when+gl)}
+    else if(leg&&gc===2){const cv=new Float32Array(129);for(let i=0;i<129;i++){const u=i/128;cv[i]=f0+(f-f0)*u*u*(3-2*u)}fr.setValueCurveAtTime(cv,when,gl)}
+    else if(!leg&&da>.0005){fr.setValueAtTime(f,when);fr.linearRampToValueAtTime(f0,when+da);fr.setTargetAtTime(f,when+da,tc)}
+    else{fr.setValueAtTime(f0,when);if(f0!==f)fr.setTargetAtTime(f,when,tc)}});
+  if(e.noise>.01){const ns=ac.createBufferSource(),nh=ac.createBiquadFilter(),ng=ac.createGain();ns.buffer=noiseBuf;ns.loop=true;nh.type='highpass';nh.frequency.value=300;ng.gain.value=e.noise*.35;
+    ns.connect(nh);nh.connect(ng);ng.connect(env);ns.start(when,Math.random()*.5);all.push(ns)}
   if(e.click>.01){const n=noiseSrc(when,.03),hf=ac.createBiquadFilter(),ce=ac.createGain();hf.type='highpass';hf.frequency.value=1800;
     ce.gain.setValueAtTime(e.click*.9*v,when);ce.gain.exponentialRampToValueAtTime(.001,when+.012);n.connect(hf);hf.connect(ce);ce.connect(rel)}
-  const amp=.7*v*(e.vol==null?.9:e.vol);
-  env.gain.setValueAtTime(0,when);env.gain.linearRampToValueAtTime(amp,when+.0015);
-  env.gain.setTargetAtTime(kick?0:amp*(e.sus||0),when+.0015,Math.max(.01,e.dec/5000));
+  const amp=.7*v*(e.vol==null?.9:e.vol),atk=Math.max(.0005,(e.atk==null?1.5:e.atk)/1000);
+  env.gain.setValueAtTime(0,when);env.gain.linearRampToValueAtTime(amp,when+atk);
+  env.gain.setTargetAtTime(kick?0:amp*(e.sus||0),when+atk,Math.max(.01,e.dec/5000));
   rel.gain.setValueAtTime(1,when);env.connect(rel);rel.connect(out);
   const st={f,t:when,open:!kick,end:when};if(!kick)t._e8=st;
-  all.forEach(o=>o.start(when));
+  o1.start(when);o2.start(when);
   let voice;
-  if(kick){const end=when+e.dec/1000*1.5+.12;rel.gain.setValueAtTime(1,end-.05);rel.gain.linearRampToValueAtTime(0,end);all.forEach(o=>o.stop(end+.02));
-    voice={kill(at){const n=Math.max(at||0,ac.currentTime);rel.gain.cancelScheduledValues(n);rel.gain.setTargetAtTime(0,n,.004);all.forEach(o=>{try{o.stop(n+.05)}catch(x){}});voices.delete(voice);if(t._kv===voice)t._kv=null},off(){}};
-    t._kv=voice}
-  else voice={kill(at){const n=Math.max(at||0,ac.currentTime);rel.gain.cancelScheduledValues(n);rel.gain.setTargetAtTime(0,n,.006);all.forEach(o=>{try{o.stop(n+.06)}catch(x){}});st.open=false;st.end=n;voices.delete(voice);if(t._kv===voice)t._kv=null},
-    off(time){const r=Math.max(time,when+.01),rt=Math.max(.01,(e.rel||90)/1000);rel.gain.setValueAtTime(1,r);rel.gain.setTargetAtTime(0,r,rt/4);st.open=false;st.end=r;all.forEach(o=>{try{o.stop(r+rt*2+.2)}catch(x){}})}};
+  const stopAll=at=>all.forEach(o=>{try{o.stop(at)}catch(x){}});
+  if(kick){const end=when+e.dec/1000*1.5+.12;rel.gain.setValueAtTime(1,end-.05);rel.gain.linearRampToValueAtTime(0,end);stopAll(end+.02);
+    voice={kill(at){const n=Math.max(at||0,ac.currentTime);rel.gain.cancelScheduledValues(n);rel.gain.setTargetAtTime(0,n,.004);stopAll(n+.05);voices.delete(voice);if(t._kv===voice)t._kv=null},off(){}}}
+  else voice={kill(at){const n=Math.max(at||0,ac.currentTime);rel.gain.cancelScheduledValues(n);rel.gain.setTargetAtTime(0,n,.006);stopAll(n+.06);st.open=false;st.end=n;voices.delete(voice);if(t._kv===voice)t._kv=null},
+    off(time){const r=Math.max(time,when+.01),rt=Math.max(.01,(e.rel||90)/1000);rel.gain.setValueAtTime(1,r);rel.gain.setTargetAtTime(0,r,rt/4);st.open=false;st.end=r;stopAll(r+rt*2+.2)}};
   o1.onended=()=>{voices.delete(voice);if(t._kv===voice)t._kv=null};voices.add(voice);t._kv=voice;return voice;
 }
+const e8Cfg=t=>Object.assign({},E8_DEF,e8P(t));
 
 /* ---------------- FX Riser / Impact ---------------- */
 const SFX_KINDS={riser:'Riser',down:'Downlifter',sweep:'Noise sweep',impact:'Impact'};
