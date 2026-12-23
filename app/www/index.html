@@ -874,6 +874,90 @@ body[data-style=bitwig] ::-webkit-scrollbar-thumb{border-radius:0;border-width:1
 .wsty.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .wsty b{font-size:12px}.wsty small{color:var(--dim);line-height:1.35}
 .wsty .sp2{display:block;height:54px;border-radius:var(--r2);overflow:hidden;position:relative}
+/* ---- 808 editor window ---- */
+.e8ed{position:fixed;inset:0;z-index:9500;background:rgba(4,5,7,.82);display:none;overflow:auto;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.e8ed.on{display:block}
+.e8wrap{position:relative;margin:10px auto}
+.e8frame{position:absolute;left:0;top:0;width:1180px;height:770px;transform-origin:0 0;box-sizing:border-box;padding:14px 16px;border-radius:16px;border:1px solid #3b4048;background:radial-gradient(ellipse at 50% 0,#252932,#15171b 70%);box-shadow:0 30px 80px #000c,inset 0 1px 0 #ffffff12;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#c3c8d1;user-select:none;-webkit-user-select:none;touch-action:none}
+.e8frame *{box-sizing:border-box}
+.e8hd{display:flex;align-items:center;gap:18px;height:62px;padding:0 6px}
+.e8logo{display:flex;align-items:center;gap:10px;min-width:270px}
+.e8logo svg{width:44px;height:30px;stroke:#ff9a3c;fill:none;stroke-width:2.4;stroke-linecap:round;filter:drop-shadow(0 0 5px #ff8a2a99)}
+.e8logo b{display:block;white-space:nowrap;font-size:22px;letter-spacing:1.5px;font-weight:700;color:#eef0f4;line-height:1}
+.e8logo small{display:block;font-size:11px;letter-spacing:2px;color:#8a909b;margin-top:3px}
+.e8pre{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;position:relative}
+.e8pre .r{display:flex;align-items:center;gap:6px}
+.e8pre button.ar{width:30px;height:30px;border-radius:7px;border:1px solid #3a3f47;background:linear-gradient(#2b2f36,#202329);color:#c3c8d1;font-size:15px;cursor:pointer}
+.e8pre .nm{min-width:290px;height:30px;border-radius:7px;border:1px solid #101215;background:#0e1013;display:flex;align-items:center;justify-content:center;gap:8px;font-size:15px;letter-spacing:.5px;color:#e6e8ec;cursor:pointer;box-shadow:inset 0 2px 5px #000a}
+.e8pre .nm i{font-style:normal;color:#8a909b}.e8pre .nm b{color:#fff;font-weight:600;text-transform:uppercase}
+.e8tag{font-size:11px;letter-spacing:1.5px;padding:2px 12px;border-radius:5px;border:1px solid #7a4a1f;background:#2b1d10;color:#ff9a3c}
+.e8pl{position:absolute;top:66px;z-index:5;width:320px;max-height:360px;overflow:auto;background:#101216;border:1px solid #3a3f47;border-radius:9px;box-shadow:0 14px 40px #000c;padding:4px}
+.e8pl div{display:flex;justify-content:space-between;padding:7px 10px;border-radius:6px;font-size:13px;cursor:pointer;color:#c3c8d1}
+.e8pl div:hover{background:#242830}.e8pl div.on{color:#ffb15c}.e8pl div small{color:#7c828d;letter-spacing:1px;font-size:10px}
+.e8mid{display:flex;align-items:center;gap:14px}
+.e8lamps{display:flex;flex-direction:column;gap:3px}
+.e8lamp{display:flex;align-items:center;gap:7px;font-size:11px;letter-spacing:1px;color:#9aa0ab;cursor:pointer}
+.e8lamp i{width:11px;height:11px;border-radius:50%;background:#1a1c20;border:1px solid #3a3f47}
+.e8lamp.on i{background:#ffa13d;border-color:#ffc27a;box-shadow:0 0 8px #ff8a2a}.e8lamp.on{color:#e9ecf1}
+.e8oct{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10px;letter-spacing:1px;color:#8a909b}
+.e8mv{width:14px;height:56px;border-radius:3px;background:#0c0d10;border:1px solid #2a2e35;position:relative;overflow:hidden}
+.e8mv i{position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(#ff5a3d,#ffb347 40%,#46d17a)}
+.e8x{width:30px;height:30px;border-radius:50%;border:1px solid #3a3f47;background:#1c1f24;color:#aeb4be;cursor:pointer;font-size:15px}
+.e8x:hover{color:#fff;border-color:#ff9a3c}
+.e8main,.e8bt{display:grid;grid-template-columns:340px 1fr 340px;gap:12px;margin-top:12px}
+.e8main{height:450px}.e8bt{height:200px}
+.e8p{position:relative;border-radius:10px;border:1px solid #30353c;background:linear-gradient(#22252b,#1a1d21);padding:36px 12px 10px;box-shadow:inset 0 1px 0 #ffffff0d}
+.e8p>h4{position:absolute;left:0;right:0;top:0;margin:0;height:28px;line-height:28px;text-align:center;font-size:12px;font-weight:600;letter-spacing:1.4px;color:#b9bec8;background:#2a2e35;border-radius:10px 10px 0 0;border-bottom:1px solid #1a1c20}
+.e8p>h4::before,.e8p>h4::after{content:"";position:absolute;top:9px;width:9px;height:9px;border-radius:50%;background:#121418;border:1px solid #3b4048}
+.e8p>h4::before{left:9px}.e8p>h4::after{right:9px}
+.e8sub{border:1px solid #2c3037;border-radius:8px;padding:8px 8px 6px;background:#1b1e22;position:relative}
+.e8sub>h5{margin:0 0 6px;text-align:center;font-size:11px;letter-spacing:1.3px;font-weight:600;color:#aeb4be}
+.e8row{display:flex;justify-content:space-around;align-items:flex-start}
+.e8k{position:relative;display:flex;flex-direction:column;align-items:center;cursor:ns-resize;touch-action:none}
+.e8k svg{display:block;width:60px;height:60px;overflow:visible}
+.e8k.l svg{width:96px;height:96px}.e8k.s svg{width:46px;height:46px}.e8k.xl svg{width:112px;height:112px}
+.e8k .tr{fill:none;stroke:#0c0d10;stroke-width:7;stroke-linecap:round}
+.e8k .va{fill:none;stroke:url(#e8g);stroke-width:7;stroke-linecap:round;filter:drop-shadow(0 0 3px #ff8a2a88)}
+.e8k .cp{fill:url(#e8c);stroke:#0a0b0d;stroke-width:2}
+.e8k .pt{stroke:#ffb15c;stroke-width:4;stroke-linecap:round}
+.e8k label{margin-top:2px;font-size:10px;letter-spacing:.9px;color:#aab0bb;text-transform:uppercase;white-space:nowrap;pointer-events:none}
+.e8k .e8v{position:absolute;top:-4px;left:50%;transform:translateX(-50%);padding:1px 7px;border-radius:5px;background:#0b0c0f;border:1px solid #3a3f47;color:#ffc27a;font-size:11px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .12s;z-index:3}
+.e8k:hover .e8v,.e8k.drag .e8v{opacity:1}
+.e8k.l .e8v,.e8k.xl .e8v{top:auto;bottom:16px}
+.e8seg{display:flex;border:1px solid #101215;border-radius:7px;overflow:hidden;background:#0f1114}
+.e8seg button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:5px 2px;border:0;border-right:1px solid #1d2024;background:linear-gradient(#262a30,#1d2024);color:#9aa0ab;font-size:10px;letter-spacing:.9px;cursor:pointer}
+.e8seg button:last-child{border-right:0}.e8seg button svg{width:32px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8}
+.e8seg button.on{color:#ffb15c;background:linear-gradient(#34281b,#241b12);box-shadow:inset 0 0 12px #ff8a2a33}
+.e8seg.sm button{flex-direction:row;justify-content:center;padding:5px 8px;font-size:11px}
+.e8seg.crv button svg{width:30px;height:14px}
+.e8rad{display:flex;flex-direction:column;gap:7px;justify-content:center}
+.e8scope,.e8orb{display:block}
+.e8scope{width:100%;height:118px;border-radius:7px;border:1px solid #101215;background:#0b0d10;box-shadow:inset 0 2px 8px #000}
+.e8fd{position:relative;width:34px;height:120px;margin:0 auto;cursor:ns-resize;touch-action:none}
+.e8fd i.t{position:absolute;left:15px;top:0;bottom:0;width:5px;border-radius:3px;background:#0a0b0d;border:1px solid #2c3037}
+.e8fd i.f{position:absolute;left:16px;bottom:0;width:3px;border-radius:2px;background:linear-gradient(#ffb15c,#ff6a1c);box-shadow:0 0 7px #ff8a2a}
+.e8fd i.h{position:absolute;left:4px;width:27px;height:12px;margin-top:-6px;border-radius:3px;background:linear-gradient(#5a5f69,#33373e);border:1px solid #0a0b0d;box-shadow:0 2px 4px #000a}
+.e8fd i.h::after{content:"";position:absolute;left:3px;right:3px;top:5px;height:2px;background:#ffb15c;border-radius:1px}
+.e8fc{display:flex;flex-direction:column;align-items:center;width:46px}.e8fc label{margin-top:4px;font-size:9px;letter-spacing:.9px;color:#aab0bb;text-transform:uppercase}
+.e8fc .e8v{font-size:10px;color:#ffc27a;height:13px;white-space:nowrap}
+.e8orbw{position:relative;width:236px;height:236px;margin:0 auto;border-radius:50%;background:radial-gradient(circle at 50% 40%,#1b1f27,#08090c 70%);box-shadow:0 0 0 7px #26292f,0 0 0 9px #101215,0 0 24px 6px #ff7a1c88,inset 0 0 30px #000}
+.e8orbw::before{content:"";position:absolute;inset:-9px;border-radius:50%;border:3px solid transparent;background:conic-gradient(from 200deg,#ff5a1c,#ffb347,#ff5a1c 40%,#7a3010 60%,#ff5a1c) border-box;-webkit-mask:linear-gradient(#000 0 0) padding-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) padding-box exclude,linear-gradient(#000 0 0);filter:drop-shadow(0 0 7px #ff7a1c)}
+.e8orb{width:236px;height:236px;border-radius:50%;position:relative}
+.e8cs{display:flex;justify-content:space-between;align-items:flex-start}
+.e8side{width:104px;display:flex;flex-direction:column;align-items:center;gap:8px}
+.e8side>b{font-size:10px;letter-spacing:1.2px;color:#aab0bb;font-weight:600}
+.e8kb{position:relative;height:132px;margin:6px auto 0;border-radius:6px;background:#0a0b0d;border:1px solid #2a2e35;overflow:hidden}
+.e8kb i{position:absolute;top:0;cursor:pointer}
+.e8kb i.w{height:100%;background:linear-gradient(#e9eaee,#c4c7cf);border:1px solid #6a6e78;border-radius:0 0 4px 4px;z-index:1}
+.e8kb i.b{height:62%;background:linear-gradient(#3a3d44,#0c0d10);border:1px solid #000;border-radius:0 0 3px 3px;z-index:2}
+.e8kb i.w.on{background:linear-gradient(#ffd9a8,#ff9a3c)}.e8kb i.b.on{background:linear-gradient(#ffa13d,#8a3d0c)}
+.e8kb i u{position:absolute;bottom:3px;left:0;right:0;text-align:center;font-size:9px;color:#555a64;text-decoration:none;pointer-events:none}
+.e8dk{display:flex;flex-direction:column;gap:8px}
+.e8dk select{width:100%;background:#0f1114;color:#c3c8d1;border:1px solid #2c3037;border-radius:6px;padding:5px 6px;font-size:12px}
+.e8dk small{text-align:center;color:#7c828d;font-size:10px;letter-spacing:.8px}
+.e8tg{display:inline-flex;gap:0;border-radius:6px;overflow:hidden;border:1px solid #101215}
+.e8note{position:absolute;left:12px;right:12px;bottom:6px;text-align:center;font-size:10px;color:#6f7580}
+.e8k.s label,.e8k.m label{max-width:100px;overflow:hidden;text-overflow:ellipsis}
 </style>
 <div id="app">
   <header id="top">
@@ -1111,7 +1195,7 @@ body[data-style=bitwig] ::-webkit-scrollbar-thumb{border-radius:0;border-width:1
     <tr><td>Mixer inserts</td><td>Every strip (tracks, buses and master) has insert slots above the pan knob. Click a slot to open the plugin in its own window, click the dot to bypass, right-click to move or remove, and use the dashed slot to add one</td></tr>
     <tr><td>Kick Designer</td><td>Instrument for the kick. Punch and Sweep shape the click and pitch drop, Body and Tail set the length, Drive and Clip distort it. The tail is tuned to the note you play, so move the notes for a melodic kick (frenchcore). Pick a style under Preset. Source → Sample pack plays the 18 built-in Zaag kicks (tuned to F, G, E, B or A); other notes pitch the sample, and Length, Drive and Clip still apply.</td></tr>
     <tr><td>Hard Synth</td><td>Unison saws with detune and width, FM, resonant filter with its own envelope, pitch dive, vibrato and heavy distortion. Presets: Screech, Hoover, Euphoric lead, Reverse bass, Raw bass, Uptempo stab, Frenchcore lead, Gabber stab.</td></tr>
-    <tr><td>808 Bass / Kick</td><td>A sine sub with a pitch drop, glide, click and seven overload curves (soft, hard, fold, tube, fuzz, bit crush, rectify). <b>Mode Bass</b> holds the note and slides between overlapping notes with Glide. <b>Mode Kick</b> plays a one-shot kick, so a kick can sit right in the sequencer of this track. Presets: 808 Classic, Trap sub, Slide, Distorted, Fuzz, Fold, Tube, Crushed, Growl, 808 Kick, Boom kick, Hard and Gabber kicks.</td></tr>
+    <tr><td>808 Bass / Kick</td><td>A sine sub with a pitch drop, glide, click and seven overload curves (soft, hard, fold, tube, fuzz, bit crush, rectify). <b>Mode Bass</b> holds the note and slides between overlapping notes with Glide. <b>Mode Kick</b> plays a one-shot kick, so a kick can sit right in the sequencer of this track. Presets: 808 Classic, Trap sub, Slide, Distorted, Fuzz, Fold, Tube, Crushed, Growl, Drill, Clean Sub, Tape, Punchy, 808 Kick, Boom kick, Hard and Gabber kicks. <b>Open the 808 editor</b> in the inspector for the full panel: waveform view, glide curves, ADSR, tune, overload (tube, clip, tape, fold and more), low-end focus, filter, a duck from a kick track and a clipper. Drag a knob, double-click resets it, Shift is fine, the wheel works too.</td></tr>
     <tr><td>Wavetable Synth</td><td>Serum-style synth (inspired by it, not a copy). Two wavetable oscillators (built-in tables or your own .wav — Serum-format tables work, pick several files at once to fill a Library kept on this device; 📚 in the table list) with a morph Position, Warp (bend, sync, squeeze, mirror, FM, quantize) and up to 16 unison voices. Sub, noise, resonant filter, three envelopes (Env 1 is the amplitude), three LFOs and an 8-slot modulation matrix. Open it with <b>Open synth…</b> in the inspector; drag over a wave picture to move the position. <b>Kick:</b> choose a Kick preset, or use Env 2 → Pitch (all) at +70 to +90 % with a short decay, a sine or Wavefold table as the body, Voices = 1 and the Drive / Clip distortion.</td></tr>
     <tr><td>Rumble bus</td><td>In a track's inspector, under Sends, press <b>Rumble bus from this track</b> (use it on the kick). It creates a bus with a 100% wet reverb, a low-pass, saturation, a high-pass and a compressor keyed by that track, so the rumble swells between kicks. Tune it in the bus inserts: Reverb size sets the length, the low-pass cutoff sets the pitch range. The <b>Rumble Techno</b> template starts with this set up. For a single-plugin version, add the <b>Rumble</b> insert to the kick: the kick stays as it is and the rumble is added next to it, with Amount, Decay, Tune (pitch of the rumble), Low-pass, Drive and a built-in duck keyed by the kick.</td></tr>
     <tr><td>Acid Synth</td><td>Add a track with the instrument <b>Acid Synth (303)</b>: a mono bass line synth with a diode-ladder filter. Knobs: Tuning, Cutoff, Resonance, Env mod, Decay, Accent, Slide time, Distortion, Level. <b>Slide:</b> let a note run past the start of the next one and it glides into it. <b>Accent:</b> notes with velocity above about 108 are louder and open the filter harder. Pick a preset (Acid 303, square, squelch, dirty, overdriven) or press Open synth for the full engine. The <b>Acid Rave</b> template starts with a line like this.</td></tr>
@@ -5646,6 +5730,244 @@ function e8Voice(t,p0,when,vel){
   o1.onended=()=>{voices.delete(voice);if(t._kv===voice)t._kv=null};voices.add(voice);t._kv=voice;return voice;
 }
 const e8Cfg=t=>Object.assign({},E8_DEF,e8P(t));
+/* ---------------- 808 editor window ----------------
+   A big panel for the 808 (opened from its inspector): generator with a live waveform, glide, amp envelope, tuning, overload, low-end focus, filter, a duck from a kick track,
+   the clipper and a keyboard. It edits track.e8 like the inspector does; the Duck keeps one compressor insert with a sidechain on the track. */
+const E8UI={id:0,raf:0,k:1,paint:[],kv:{},sd:true,lv:0,ph:0,pl:false};
+const E8_TAGS={classic:'CLASSIC',trap:'TRAP',slide:'SLIDE',dist:'DISTORTED',fuzz:'DISTORTED',fold:'EXPERIMENTAL',tube:'WARM',crush:'LO-FI',growl:'GROWL',kick:'KICK',boom:'KICK',hardkick:'HARD KICK',gabber:'HARDCORE',foldkick:'KICK',drill:'DRILL / DISTORTED',sub:'CLEAN SUB',tape:'WARM / TAPE',punch:'PUNCHY'};
+Object.assign(E8_PRE,{
+  drill:{mode:'bass',dec:2000,sus:.3,rel:140,gl:120,vm:2,gc:2,dm:'tube',drive:.5,clip:.15,sh:'sat',punch:.7,sub:.65,dive:0,wave:.1,click:.15},
+  sub:{mode:'bass',sh:'sine',drive:0,clip:0,click:.05,dive:2,dec:2600,sus:.5,rel:200,lp:.6,wave:0},
+  tape:{mode:'bass',dm:'tape',drive:.45,clip:.1,warm:.4,dec:1800,sh:'hybrid',body:.65,sus:.1},
+  punch:{mode:'bass',dm:'hard',drive:.35,clip:.2,dec:900,dive:8,divet:30,click:.4,punch:.75,hard:.25,rel:70}});
+Object.assign(E8_NAMES,{drill:'Heavy Drill 808',sub:'Clean Sub',tape:'Tape 808',punch:'Punchy 808'});
+const T8=()=>S.tracks.find(x=>x.id===E8UI.id);
+function e8Changed(){const t=T8();if(!t)return;applyDrive(t);changed();E8UI.sd=true;E8UI.mod=true;const n=document.getElementById('e8pn');if(n&&t.e8&&t.e8.pn&&!/\*$/.test(n.textContent))n.textContent+=' *'}
+const e8PaintAll=()=>{E8UI.paint.forEach(f=>f());E8UI.sd=true};
+function e8AfterRestore(){if(E8UI.open){if(!T8())return closeE808();e8PaintAll();e8Head()}}
+{const __r=restore;restore=function(s){__r(s);try{e8AfterRestore()}catch(x){}}}
+const svgNS='http://www.w3.org/2000/svg';
+function e8Knob(host,k,label,min,max,o){
+  o=o||{};const log=!!o.log,def=o.def!==undefined?o.def:E8_DEF[k],fmt=o.fmt||(v=>Math.round(v*100)+'%');
+  const el=document.createElement('div');el.className='e8k '+(o.size||'m');
+  el.innerHTML='<svg viewBox="0 0 100 100"><path class="tr"/><path class="va"/><circle class="cp" cx="50" cy="50" r="27"/><line class="pt" x1="50" y1="50" x2="50" y2="29"/></svg><div class="e8v"></div><label></label>';
+  el.querySelector('label').textContent=label;
+  const tr=el.querySelector('.tr'),va=el.querySelector('.va'),pt=el.querySelector('.pt'),vt=el.querySelector('.e8v');
+  const pos=v=>Math.max(0,Math.min(1,log?Math.log(v/min)/Math.log(max/min):(v-min)/(max-min))),val=x=>log?min*Math.pow(max/min,x):min+x*(max-min);
+  const get=()=>{const t=T8();const v=t&&t.e8?t.e8[k]:undefined;return v===undefined?def:v};
+  const pnt=a=>[50+40*Math.sin(a*Math.PI/180),50-40*Math.cos(a*Math.PI/180)];
+  const arc=(a0,a1)=>{if(Math.abs(a1-a0)<.5)return'';const p0=pnt(a0),p1=pnt(a1);return`M${p0[0].toFixed(2)} ${p0[1].toFixed(2)}A40 40 0 ${Math.abs(a1-a0)>180?1:0} ${a1>a0?1:0} ${p1[0].toFixed(2)} ${p1[1].toFixed(2)}`};
+  const ang=x=>-135+x*270,mid=o.bi?ang(pos(o.mid!==undefined?o.mid:0)):-135;
+  const paint=()=>{const v=get(),a=ang(pos(v));tr.setAttribute('d',arc(-135,135));va.setAttribute('d',arc(mid,a));pt.setAttribute('transform','rotate('+a+' 50 50)');vt.textContent=fmt(v)};
+  const set=nv=>{const t=T8();if(!t)return;nv=Math.max(min,Math.min(max,nv));e8P(t)[k]=+nv.toFixed(4);paint();if(o.on)o.on();e8Changed()};
+  let sy=0,sp=0;
+  el.addEventListener('pointerdown',ev=>{ev.preventDefault();pushUndo();sy=ev.clientY;sp=pos(get());el.classList.add('drag');el.setPointerCapture(ev.pointerId)});
+  el.addEventListener('pointermove',ev=>{if(!el.classList.contains('drag'))return;const x=sp+(sy-ev.clientY)/((ev.shiftKey?700:190)*E8UI.k);set(val(Math.max(0,Math.min(1,x))))});
+  const up=()=>el.classList.remove('drag');el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
+  el.addEventListener('wheel',ev=>{ev.preventDefault();pushUndo();set(val(Math.max(0,Math.min(1,pos(get())+(ev.deltaY<0?1:-1)*(ev.shiftKey?.005:.025)))))},{passive:false});
+  el.addEventListener('dblclick',()=>{pushUndo();set(def)});
+  host.appendChild(el);E8UI.paint.push(paint);paint();return el;
+}
+function e8Fader(host,k,label,min,max,o){
+  o=o||{};const log=!!o.log,def=E8_DEF[k],fmt=o.fmt;
+  const w=document.createElement('div');w.className='e8fc';w.innerHTML='<div class="e8v"></div><div class="e8fd"><i class="t"></i><i class="f"></i><i class="h"></i></div><label></label>';
+  w.querySelector('label').textContent=label;const bar=w.querySelector('.e8fd'),f=w.querySelector('.f'),h=w.querySelector('.h'),vt=w.querySelector('.e8v');
+  const pos=v=>Math.max(0,Math.min(1,log?Math.log(v/min)/Math.log(max/min):(v-min)/(max-min))),val=x=>log?min*Math.pow(max/min,x):min+x*(max-min);
+  const get=()=>{const t=T8();const v=t&&t.e8?t.e8[k]:undefined;return v===undefined?def:v};
+  const paint=()=>{const x=pos(get());f.style.height=x*100+'%';h.style.bottom='calc('+x*100+'% - 6px)';h.style.top='auto';vt.textContent=fmt(get())};
+  const set=nv=>{const t=T8();if(!t)return;nv=Math.max(min,Math.min(max,nv));e8P(t)[k]=+nv.toFixed(4);paint();e8Changed()};
+  const fromEv=ev=>{const r=bar.getBoundingClientRect();return val(Math.max(0,Math.min(1,1-(ev.clientY-r.top)/r.height)))};
+  bar.addEventListener('pointerdown',ev=>{ev.preventDefault();pushUndo();bar.setPointerCapture(ev.pointerId);bar._d=1;set(fromEv(ev))});
+  bar.addEventListener('pointermove',ev=>{if(bar._d)set(fromEv(ev))});bar.addEventListener('pointerup',()=>bar._d=0);bar.addEventListener('pointercancel',()=>bar._d=0);
+  bar.addEventListener('dblclick',()=>{pushUndo();set(def)});
+  host.appendChild(w);E8UI.paint.push(paint);paint();return w;
+}
+function e8Seg(host,cls,items,get,set){
+  const w=document.createElement('div');w.className='e8seg '+(cls||'');
+  items.forEach(it=>{const b=document.createElement('button');b.dataset.v=it[0];b.innerHTML=(it[2]||'')+(it[1]?'<span>'+it[1]+'</span>':'');b.onclick=()=>{pushUndo();set(it[0]);paint()};w.appendChild(b)});
+  const paint=()=>{const c=String(get());[...w.children].forEach(b=>b.classList.toggle('on',b.dataset.v===c))};
+  host.appendChild(w);E8UI.paint.push(paint);paint();return w;
+}
+const e8Set=(k,v)=>{const t=T8();if(!t)return;e8P(t)[k]=v;e8Changed()};
+const e8Val=k=>{const t=T8(),v=t&&t.e8?t.e8[k]:undefined;return v===undefined?E8_DEF[k]:v};
+const ICON={
+  sine:'<svg viewBox="0 0 32 16"><path d="M1 8C5 -2 11 -2 16 8S27 18 31 8"/></svg>',tri:'<svg viewBox="0 0 32 16"><path d="M1 8L8 2L24 14L31 8"/></svg>',
+  hybrid:'<svg viewBox="0 0 32 16"><path d="M1 8C4 1 8 2 11 5L21 11C24 14 28 15 31 8"/></svg>',sat:'<svg viewBox="0 0 32 16"><path d="M1 8C4 3 7 2 10 2L22 14C25 14 28 13 31 8"/></svg>',
+  exp:'<svg viewBox="0 0 30 14"><path d="M1 13C8 12 14 4 29 1"/></svg>',lin:'<svg viewBox="0 0 30 14"><path d="M1 13L29 1"/></svg>',scv:'<svg viewBox="0 0 30 14"><path d="M1 13C12 13 18 1 29 1"/></svg>'};
+function e8Preview(e){      // one note, drawn: pitch drop, shape, noise, envelope, release, then the overload curve and the clipper (no filters)
+  const sr=4000,kick=e.mode==='kick',dur=kick?Math.min(1.6,e.dec/1000*1.4+.1):1.1,hold=kick?9:.6,N=Math.floor(sr*dur),o=new Float32Array(N);
+  const f=mtof(36+12*(e.oct||0))*Math.pow(2,(e.tune||0)/12+(e.fine||0)/1200),f0=f*Math.pow(2,(e.dive||0)/12),tc=Math.max(.003,e.divet/3000),da=(e.dat||0)/1000,atk=Math.max(.0005,(e.atk==null?1.5:e.atk)/1000);
+  const amp=.7*.8*e.vol,T=kick?0:amp*e.sus,tau=Math.max(.01,e.dec/5000),rt=Math.max(.01,e.rel/1000),sh=e.sh||'sine',g1=sh==='tri'?0:sh==='hybrid'?.7:1,g2=sh==='tri'?1:sh==='hybrid'?.7:(e.wave||0)*.8;
+  const cv=e8Curve(e),cl=e8Clipper(e),lk=(c,x)=>{const p=(Math.max(-1,Math.min(1,x))+1)*.5*(c.length-1),i=Math.min(c.length-2,Math.floor(p));return c[i]+(c[i+1]-c[i])*(p-i)};
+  let ph=0,rng=7;
+  for(let i=0;i<N;i++){
+    const t=i/sr,fr=da>.0005?(t<da?f+(f0-f)*t/da:f+(f0-f)*Math.exp(-(t-da)/tc)):f+(f0-f)*Math.exp(-t/tc);
+    ph+=fr/sr;ph-=Math.floor(ph);const sn=Math.sin(6.2832*ph),tri=ph<.25?4*ph:ph<.75?2-4*ph:4*ph-4;
+    let s=g1*(sh==='sat'?Math.tanh(sn*2.2)/.97574:sn)+g2*tri;if(e.noise>.01){rng=(rng*1664525+1013904223)>>>0;s+=((rng/2147483648)-1)*e.noise*.25}
+    let y=s*(t<atk?amp*t/atk:T+(amp-T)*Math.exp(-(t-atk)/tau));if(t>hold)y*=Math.exp(-(t-hold)/(rt/4));
+    if(cv)y=lk(cv,y);if(cl)y=lk(cl,y);o[i]=y*Math.pow(10,(e.ceil==null?1:e.ceil)-1)*(e.out==null?1:e.out);
+  }
+  return o;
+}
+function e8DrawScope(cv){
+  const t=T8();if(!t)return;const e=e8Cfg(t),w=cv.width,h=cv.height,g=cv.getContext('2d'),y=e8Preview(e);
+  g.clearRect(0,0,w,h);g.strokeStyle='#1b2027';g.lineWidth=1;g.beginPath();for(let i=1;i<8;i++){g.moveTo(i*w/8,0);g.lineTo(i*w/8,h)}for(let j=1;j<4;j++){g.moveTo(0,j*h/4);g.lineTo(w,j*h/4)}g.stroke();
+  const gr=g.createLinearGradient(0,0,w,0);gr.addColorStop(0,'#ff8a2a');gr.addColorStop(.55,'#ffc27a');gr.addColorStop(1,'#37d5ff');g.strokeStyle=gr;g.lineWidth=1.6;g.shadowColor='#ff8a2a';g.shadowBlur=5;
+  g.beginPath();const per=y.length/w;
+  for(let x=0;x<w;x++){let a=0,b=0;const i0=Math.floor(x*per),i1=Math.max(i0+1,Math.floor((x+1)*per));for(let i=i0;i<i1&&i<y.length;i++){if(y[i]<a)a=y[i];if(y[i]>b)b=y[i]}
+    const c=h/2,s=h*.46;g.moveTo(x+.5,c-Math.min(1,b*1.05)*s);g.lineTo(x+.5,c-Math.max(-1,a*1.05)*s)}
+  g.stroke();g.shadowBlur=0;
+}
+function e8DrawOrb(cv,dt){
+  const t=T8();if(!t)return;const e=e8Cfg(t),w=cv.width,h=cv.height,g=cv.getContext('2d');E8UI.ph+=dt*(1.2+e.drive*1.5);
+  g.clearRect(0,0,w,h);g.save();g.beginPath();g.arc(w/2,h/2,w/2-6,0,6.2832);g.clip();
+  const lv=E8UI.lv,amp=h*(.16+.2*e.vol+.22*Math.min(1,lv*1.6)),cols=['#ff8a2a','#ffb15c','#37d5ff','#8be9ff'],R=w/2-14;
+  for(let j=0;j<4;j++){
+    g.beginPath();g.strokeStyle=cols[j];g.globalAlpha=.9-.14*j;g.lineWidth=2.2-.3*j;g.shadowColor=cols[j];g.shadowBlur=9;
+    for(let x=-R;x<=R;x+=2){const u=x/R,win=Math.pow(1-u*u,1.2),ph=E8UI.ph*(1+j*.35)+j*1.4,
+      y=amp*win*(Math.sin(u*(3.2+j*1.1)+ph)*.8+e.drive*.35*Math.sin(u*(9+j*2)-ph*1.7)+e.crush*.12*Math.sign(Math.sin(u*14+ph)));
+      x===-R?g.moveTo(w/2+x,h/2+y):g.lineTo(w/2+x,h/2+y)}
+    g.stroke();
+  }
+  g.restore();g.globalAlpha=1;g.shadowBlur=0;
+}
+function e8Keys(host){
+  const kb=document.createElement('div');kb.className='e8kb';const W=19,first=36,n=36;let wi=0;const keys=[];
+  for(let p=first;p<first+n;p++){const bl=[1,3,6,8,10].includes(p%12);if(bl)continue;wi++}
+  kb.style.width=wi*W+'px';wi=0;
+  for(let p=first;p<first+n;p++){
+    const bl=[1,3,6,8,10].includes(p%12),i=document.createElement('i');i.className=bl?'b':'w';i.dataset.p=p;
+    if(bl){i.style.left=(wi*W-6)+'px';i.style.width='12px'}else{i.style.left=wi*W+'px';i.style.width=W+'px';if(p%12===0)i.innerHTML='<u>'+noteName(p)+'</u>';wi++}
+    kb.appendChild(i);keys.push(i);
+  }
+  const up=p=>{const v=E8UI.kv[p];if(v){try{v.off(ac.currentTime)}catch(x){}delete E8UI.kv[p]}kb.querySelector('[data-p="'+p+'"]').classList.remove('on')};
+  kb.addEventListener('pointerdown',ev=>{const i=ev.target.closest('i');if(!i)return;ev.preventDefault();kb.setPointerCapture(ev.pointerId);const p=+i.dataset.p,t=T8();if(!t)return;
+    initAudio();if(!ac)return;buildChain(t);if(!t.ch)return;applyMix();i.classList.add('on');kb._p=p;E8UI.kv[p]=startVoice(t,p,ac.currentTime+.02,105,4)});
+  kb.addEventListener('pointermove',ev=>{if(kb._p==null)return;const el=document.elementFromPoint(ev.clientX,ev.clientY),i=el&&el.closest&&el.closest('.e8kb i');if(!i||+i.dataset.p===kb._p)return;
+    up(kb._p);const p=+i.dataset.p,t=T8();if(!t)return;i.classList.add('on');kb._p=p;E8UI.kv[p]=startVoice(t,p,ac.currentTime+.02,105,4)});
+  const end=()=>{if(kb._p!=null){up(kb._p);kb._p=null}};kb.addEventListener('pointerup',end);kb.addEventListener('pointercancel',end);
+  host.appendChild(kb);
+}
+function e8DuckSync(t,rebuild){       // one compressor insert with an external sidechain, marked with p.e8d
+  const d=t.e8dk||(t.e8dk={src:'',duck:.7,thr:-24,rel:160});let f=(t.fx||[]).find(x=>x.p&&x.p.e8d);
+  if(!d.src){if(f){t.fx.splice(t.fx.indexOf(f),1);rebuildFx(t);fxChanged(t)}return}
+  const p={thr:d.thr,ratio:12,knee:2,range:Math.round(d.duck*30),att:1,rel:d.rel,hold:0,style:'clean',auto:'off',gain:0,mix:1,sidechain:String(d.src),e8d:1};
+  if(!f){f=newFx('comp');Object.assign(f.p,p);t.fx.unshift(f);rebuildFx(t);fxChanged(t);return}
+  const need=f.p.sidechain!==p.sidechain;Object.assign(f.p,p);
+  if(need||rebuild){rebuildFx(t);fxChanged(t)}else fxUpdate(t,f);
+}
+function e8Head(){
+  const t=T8();if(!t)return;const e=t.e8||{},n=document.getElementById('e8pn'),tg=document.getElementById('e8tag');
+  const key=e.pn&&E8_NAMES[e.pn]?e.pn:'';n.textContent=key?E8_NAMES[key]:'Custom';tg.textContent=key?(E8_TAGS[key]||''):(e.mode==='kick'?'KICK':'CUSTOM');
+}
+function e8LoadPreset(key){
+  const t=T8();if(!t||!E8_PRE[key])return;pushUndo();const dk=t.e8dk;t.e8=Object.assign({},E8_DEF,E8_PRE[key],{pn:key});applyDrive(t);e8PaintAll();e8Head();changed();auditionTrack(t,36,.7);
+}
+function openE808(t){
+  E8UI.id=t.id;E8UI.paint=[];E8UI.open=true;let ov=document.getElementById('e8ed');if(ov)ov.remove();
+  ov=document.createElement('div');ov.id='e8ed';ov.className='e8ed on';
+  ov.innerHTML=`<div class="e8wrap" id="e8wrap"><div class="e8frame" id="e8frame">
+   <svg width="0" height="0" style="position:absolute"><defs><linearGradient id="e8g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff5a1c"/><stop offset="1" stop-color="#ffc27a"/></linearGradient><radialGradient id="e8c" cx=".4" cy=".3" r=".9"><stop offset="0" stop-color="#4a4f59"/><stop offset=".7" stop-color="#1c1f24"/><stop offset="1" stop-color="#0e1013"/></radialGradient></defs></svg>
+   <div class="e8hd">
+     <div class="e8logo"><svg viewBox="0 0 44 30"><path d="M2 15h5l3-9 4 18 4-24 4 26 4-20 3 9h9"/></svg><div><b>808 BASS / KICK</b><small>ZALOOPSTATION</small></div></div>
+     <div class="e8pre"><div class="r"><button class="ar" id="e8pp">‹</button><div class="nm" id="e8nm"><i>Preset:</i> <b id="e8pn"></b> <span>⌄</span></div><button class="ar" id="e8pnx">›</button></div><div class="e8tag" id="e8tag"></div><div class="e8pl" id="e8pl" hidden></div></div>
+     <div class="e8mid" id="e8mid"></div>
+     <button class="e8x" id="e8init" title="Reset to the default sound">⟲</button><button class="e8x" id="e8close" title="Close">✕</button>
+   </div>
+   <div class="e8main"><div class="e8p" id="e8pg"><h4>GENERATOR / SOUND SOURCE</h4></div><div class="e8p" id="e8pc"><h4>CORE SCULPTING &amp; VISUALIZATION</h4></div><div class="e8p" id="e8ph"><h4>HARMONICS &amp; DISTORTION</h4></div></div>
+   <div class="e8bt"><div class="e8p" id="e8pd"><h4>KICK SIDECHAIN / DUCK</h4></div><div class="e8p" id="e8pk"><h4>PLAY</h4></div><div class="e8p" id="e8pcl"><h4>LIMITER / CLIPPER</h4></div></div>
+  </div></div>`;
+  document.body.appendChild(ov);const $e=id=>document.getElementById(id),fmtHz=v=>{const f=120*Math.pow(166,v);return f>=1000?(f/1000).toFixed(1)+' kHz':Math.round(f)+' Hz'},db=v=>((v-.5)*18>=0?'+':'')+((v-.5)*18).toFixed(1)+' dB';
+  const sub=(host,title)=>{const d=document.createElement('div');d.className='e8sub';d.innerHTML='<h5>'+title+'</h5>';host.appendChild(d);return d},row=host=>{const r=document.createElement('div');r.className='e8row';host.appendChild(r);return r};
+  /* header */
+  const mid=$e('e8mid');
+  const lamps=document.createElement('div');lamps.className='e8lamps';[[0,'MONO'],[1,'LEGATO'],[2,'GLIDE']].forEach(([v,l])=>{const d=document.createElement('div');d.className='e8lamp';d.innerHTML='<i></i>'+l;d.onclick=()=>{pushUndo();e8Set('vm',v);e8PaintAll()};lamps.appendChild(d);E8UI.paint.push(()=>d.classList.toggle('on',+e8Val('vm')===v))});mid.appendChild(lamps);
+  e8Seg(mid,'sm',[['bass','BASS'],['kick','KICK']],()=>e8Val('mode'),v=>{e8Set('mode',v);if(typeof mountInst==='function'){const t=T8();if(t&&insShownAny(t))mountInst(t)}});
+  const oc=document.createElement('div');oc.className='e8oct';oc.innerHTML='<span>OCTAVE</span>';e8Seg(oc,'sm',[[-1,'−1'],[0,'0'],[1,'+1']],()=>e8Val('oct'),v=>e8Set('oct',+v));mid.appendChild(oc);
+  const mt=document.createElement('div');mt.className='e8mv';mt.innerHTML='<i></i>';mid.appendChild(mt);E8UI.mt=mt.firstChild;
+  e8Knob(mid,'out','OUTPUT',0,1.5,{size:'m',fmt:v=>Math.round(v*100)+'%'});
+  /* generator */
+  const pg=$e('e8pg');const sc=document.createElement('canvas');sc.className='e8scope';sc.width=632;sc.height=208;sc.style.height='104px';pg.appendChild(sc);E8UI.sc=sc;
+  let r=row(pg);r.style.margin='8px 0';e8Knob(r,'vol','Sub level',0,1);e8Knob(r,'click','Click',0,1,{label:'Transient'});e8Knob(r,'noise','Noise',0,1);e8Knob(r,'wave','Tone',0,1);
+  e8Seg(pg,'',[['sine','SINE',ICON.sine],['tri','TRIANGLE',ICON.tri],['hybrid','HYBRID',ICON.hybrid],['sat','SATURATED',ICON.sat]],()=>e8Val('sh'),v=>e8Set('sh',v)).style.marginBottom='8px';
+  let s=sub(pg,'PITCH ENVELOPE');r=row(s);e8Knob(r,'dive','Amount',0,36,{fmt:v=>Math.round(v)+' st'});e8Knob(r,'dat','Attack',0,100,{fmt:v=>Math.round(v)+' ms'});e8Knob(r,'divet','Decay',5,300,{log:1,fmt:U.ms});
+  /* core */
+  const pc=$e('e8pc');const cs=document.createElement('div');cs.className='e8cs';pc.appendChild(cs);
+  const L=document.createElement('div');L.className='e8side';L.innerHTML='<b>GLIDE / PORTAMENTO</b>';cs.appendChild(L);e8Knob(L,'gl','Glide',0,500,{size:'l',fmt:v=>Math.round(v)+' ms'});
+  e8Seg(L,'crv',[[0,'',ICON.exp],[1,'',ICON.lin],[2,'',ICON.scv]],()=>e8Val('gc'),v=>e8Set('gc',+v));
+  const ow=document.createElement('div');ow.className='e8orbw';ow.style.width=ow.style.height='196px';const oc2=document.createElement('canvas');oc2.className='e8orb';oc2.width=oc2.height=196;oc2.style.width=oc2.style.height='196px';ow.appendChild(oc2);cs.appendChild(ow);E8UI.orb=oc2;
+  const Rr=document.createElement('div');Rr.className='e8side';Rr.innerHTML='<b>GLIDE MODE</b>';cs.appendChild(Rr);
+  e8Seg(Rr,'sm',[[1,'LEGATO'],[2,'ALWAYS']],()=>e8Val('vm')===2?2:1,v=>e8Set('vm',+v)).style.flexDirection='column';
+  const hint=document.createElement('div');hint.className='e8note';hint.style.cssText='position:static;font-size:10px;line-height:1.35;margin-top:2px;color:#7c828d;text-align:center';hint.textContent='Mono (header) turns the glide off. Legato slides only when notes overlap.';Rr.appendChild(hint);
+  const lowr=document.createElement('div');lowr.style.cssText='display:grid;grid-template-columns:1.12fr 1fr;gap:10px;margin-top:10px';pc.appendChild(lowr);
+  s=sub(lowr,'AMP ENVELOPE (ADSR)');r=row(s);r.style.justifyContent='space-around';
+  e8Fader(r,'atk','Attack',.5,500,{log:1,fmt:U.ms});e8Fader(r,'dec','Decay',60,4000,{log:1,fmt:U.ms});e8Fader(r,'sus','Sustain',0,1,{fmt:v=>Math.round(v*100)+'%'});e8Fader(r,'rel','Release',10,800,{log:1,fmt:U.ms});
+  s=sub(lowr,'TUNING / PITCH');r=row(s);r.style.alignItems='center';
+  e8Knob(r,'tune','Tune',-12,12,{size:'l',bi:1,fmt:v=>(v>=0?'+':'')+v.toFixed(2)+' st'});
+  const fr=document.createElement('div');fr.style.cssText='display:flex;flex-direction:column;align-items:center;gap:6px';r.appendChild(fr);e8Knob(fr,'fine','Fine',-100,100,{size:'s',bi:1,fmt:v=>Math.round(v)+' ct'});
+  const kt=document.createElement('div');kt.className='e8side';kt.style.width='auto';kt.innerHTML='<b>KEYTRACK</b>';fr.appendChild(kt);e8Seg(kt,'sm',[[1,'On'],[0,'Off']],()=>e8Val('kt')===0?0:1,v=>e8Set('kt',+v));
+  /* harmonics */
+  const ph=$e('e8ph');s=sub(ph,'DRIVER / SATURATION');s.style.marginBottom='8px';r=row(s);r.style.alignItems='center';
+  const rad=document.createElement('div');rad.className='e8rad';r.appendChild(rad);
+  [['tube','TUBE'],['hard','CLIP'],['tape','TAPE'],['fold','FOLD']].forEach(([v,l])=>{const d=document.createElement('div');d.className='e8lamp';d.innerHTML='<i></i>'+l;d.onclick=()=>{pushUndo();e8Set('dm',v);e8PaintAll()};rad.appendChild(d);E8UI.paint.push(()=>d.classList.toggle('on',e8Val('dm')===v))});
+  const mo=document.createElement('select');mo.className='sb';mo.style.cssText='width:86px;background:#0f1114;color:#9aa0ab;border:1px solid #2c3037;border-radius:5px;font-size:10px;padding:2px';mo.innerHTML=Object.keys(E8_MODES).map(k=>'<option value="'+k+'">'+E8_MODES[k]+'</option>').join('');mo.onchange=()=>{pushUndo();e8Set('dm',mo.value);e8PaintAll()};rad.appendChild(mo);E8UI.paint.push(()=>mo.value=e8Val('dm'));
+  e8Knob(r,'drive','Drive',0,1,{size:'l'});
+  const g4=document.createElement('div');g4.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:2px 6px';r.appendChild(g4);
+  e8Knob(g4,'crush','Crush',0,1,{size:'s'});e8Knob(g4,'warm','Warmth',0,1,{size:'s'});e8Knob(g4,'mix','Mix',0,1,{size:'s'});e8Knob(g4,'clip','Clip',0,1,{size:'s'});
+  s=sub(ph,'MULTI-BAND / LOW-END FOCUS');s.style.marginBottom='8px';r=row(s);e8Knob(r,'sub','Sub 40 Hz',0,1,{bi:1,mid:.5,def:.5,fmt:db});e8Knob(r,'punch','Punch 80 Hz',0,1,{bi:1,mid:.5,def:.5,fmt:db});e8Knob(r,'body','Body 150 Hz',0,1,{bi:1,mid:.5,def:.5,fmt:db});
+  s=sub(ph,'FILTER');r=row(s);r.style.alignItems='center';e8Knob(r,'lp','Cutoff',0,1,{fmt:fmtHz});e8Knob(r,'res','Res',0,1);
+  const sl=document.createElement('div');sl.className='e8rad';r.appendChild(sl);[[0,'12 dB'],[1,'24 dB']].forEach(([v,l])=>{const d=document.createElement('div');d.className='e8lamp';d.innerHTML='<i></i>'+l;d.onclick=()=>{pushUndo();e8Set('slope',v);e8PaintAll()};sl.appendChild(d);E8UI.paint.push(()=>d.classList.toggle('on',(e8Val('slope')?1:0)===v))});
+  /* duck */
+  const pd=$e('e8pd');const dk=document.createElement('div');dk.className='e8dk';pd.appendChild(dk);
+  const sel=document.createElement('select');dk.appendChild(sel);
+  const fillSel=()=>{const t=T8(),o=['<option value="">Off (no duck)</option>'];S.tracks.filter(x=>x.id!==E8UI.id).sort((a,b)=>(/kick|kb|e808/.test(b.type)?1:0)-(/kick|kb|e808/.test(a.type)?1:0)).forEach(x=>o.push('<option value="'+x.id+'">'+(/kick|kb/.test(x.type)?'★ ':'')+x.name.replace(/</g,'&lt;')+'</option>'));sel.innerHTML=o.join('');sel.value=(t&&t.e8dk&&t.e8dk.src)||''};
+  fillSel();E8UI.paint.push(fillSel);sel.onchange=()=>{const t=T8();pushUndo();(t.e8dk||(t.e8dk={src:'',duck:.7,thr:-24,rel:160})).src=sel.value;e8DuckSync(t,true);changed()};
+  r=row(dk);
+  // the duck knobs read t.e8dk, not t.e8
+  const dkKnob=(key,label,min,max,def,o)=>{const el=document.createElement('div');el.className='e8k s';el.innerHTML='<svg viewBox="0 0 100 100"><path class="tr"/><path class="va"/><circle class="cp" cx="50" cy="50" r="27"/><line class="pt" x1="50" y1="50" x2="50" y2="29"/></svg><div class="e8v"></div><label></label>';el.querySelector('label').textContent=label;
+    const tr=el.querySelector('.tr'),va=el.querySelector('.va'),pt=el.querySelector('.pt'),vt=el.querySelector('.e8v'),log=o.log;
+    const pos=v=>Math.max(0,Math.min(1,log?Math.log(v/min)/Math.log(max/min):(v-min)/(max-min))),val=x=>log?min*Math.pow(max/min,x):min+x*(max-min);
+    const get=()=>{const t=T8();return t&&t.e8dk&&t.e8dk[key]!==undefined?t.e8dk[key]:def},pnt=a=>[50+40*Math.sin(a*Math.PI/180),50-40*Math.cos(a*Math.PI/180)];
+    const arc=(a0,a1)=>{const p0=pnt(a0),p1=pnt(a1);return`M${p0[0]} ${p0[1]}A40 40 0 ${Math.abs(a1-a0)>180?1:0} ${a1>a0?1:0} ${p1[0]} ${p1[1]}`};
+    const paint=()=>{const v=get(),a=-135+pos(v)*270;tr.setAttribute('d',arc(-135,135));va.setAttribute('d',a>-134?arc(-135,a):'');pt.setAttribute('transform','rotate('+a+' 50 50)');vt.textContent=o.fmt(v)};
+    const set=nv=>{const t=T8();if(!t)return;nv=Math.max(min,Math.min(max,nv));(t.e8dk||(t.e8dk={src:'',duck:.7,thr:-24,rel:160}))[key]=+nv.toFixed(3);paint();e8DuckSync(t,false);changed()};
+    let sy=0,sp=0;el.addEventListener('pointerdown',ev=>{ev.preventDefault();pushUndo();sy=ev.clientY;sp=pos(get());el.classList.add('drag');el.setPointerCapture(ev.pointerId)});
+    el.addEventListener('pointermove',ev=>{if(el.classList.contains('drag'))set(val(Math.max(0,Math.min(1,sp+(sy-ev.clientY)/((ev.shiftKey?700:190)*E8UI.k)))))});
+    const up=()=>el.classList.remove('drag');el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);el.addEventListener('dblclick',()=>{pushUndo();set(def)});
+    r.appendChild(el);E8UI.paint.push(paint);paint()};
+  dkKnob('duck','Duck',0,1,.7,{fmt:v=>Math.round(v*100)+'%'});dkKnob('thr','Threshold',-60,0,-24,{fmt:v=>Math.round(v)+' dB'});dkKnob('rel','Release',20,600,160,{log:1,fmt:U.ms});
+  const dn=document.createElement('small');dn.textContent='Pick the kick track: the 808 gets out of its way';dk.appendChild(dn);
+  /* keys + clipper */
+  e8Keys($e('e8pk'));
+  const pcl=$e('e8pcl');r=row(pcl);r.style.marginTop='18px';e8Knob(r,'soft','Soft clip',0,1,{size:'m'});e8Knob(r,'hard','Hard clip',0,1,{size:'m'});e8Knob(r,'ceil','Ceiling',0,1,{size:'m',fmt:v=>((v-1)*20).toFixed(1)+' dB'});
+  const cn=document.createElement('div');cn.className='e8note';cn.textContent='After the filter. Ceiling sets the final level.';pcl.appendChild(cn);
+  /* preset list and buttons */
+  const pl=$e('e8pl'),keys=Object.keys(E8_NAMES);
+  pl.innerHTML=keys.map(k=>'<div data-k="'+k+'"><span>'+E8_NAMES[k]+'</span><small>'+(E8_TAGS[k]||'')+'</small></div>').join('');
+  pl.onclick=ev=>{const d=ev.target.closest('div[data-k]');if(d){e8LoadPreset(d.dataset.k);pl.hidden=true}};
+  $e('e8nm').onclick=()=>{pl.hidden=!pl.hidden;const c=pl.querySelector('.on');pl.querySelectorAll('div').forEach(d=>d.classList.toggle('on',d.dataset.k===(T8().e8||{}).pn));pl.style.left='430px'};
+  const step=d=>{const t=T8(),cur=keys.indexOf((t.e8||{}).pn);e8LoadPreset(keys[(cur+d+keys.length*2)%keys.length])};$e('e8pp').onclick=()=>step(-1);$e('e8pnx').onclick=()=>step(1);
+  $e('e8init').onclick=()=>{const t=T8();pushUndo();t.e8=Object.assign({},E8_DEF);applyDrive(t);e8PaintAll();e8Head();changed()};
+  $e('e8close').onclick=closeE808;ov.addEventListener('pointerdown',ev=>{if(ev.target===ov)closeE808();if(!ev.target.closest('.e8pre'))pl.hidden=true});
+  E8UI.paint.push(e8Head);
+  e8Fit();e8PaintAll();E8UI.last=performance.now();cancelAnimationFrame(E8UI.raf);E8UI.raf=requestAnimationFrame(e8Loop);
+  const t0=T8();try{initAudio();if(ac){buildChain(t0);applyDrive(t0)}}catch(x){}
+}
+const insShownAny=t=>{try{return insShown(t)}catch(x){return true}};
+function e8Fit(){const w=document.getElementById('e8wrap'),f=document.getElementById('e8frame');if(!w)return;const k=Math.max(.42,Math.min(1,(innerWidth-24)/1180,(innerHeight-24)/770));E8UI.k=k;w.style.width=1180*k+'px';w.style.height=770*k+'px';f.style.transform='scale('+k+')'}
+function e8Loop(now){
+  if(!E8UI.open)return;const dt=Math.min(.05,(now-E8UI.last)/1000);E8UI.last=now;const t=T8();
+  if(t&&t.ch&&t.ch.an){try{const a=t.ch.an,b=E8UI.buf&&E8UI.buf.length===a.fftSize?E8UI.buf:(E8UI.buf=new Float32Array(a.fftSize));a.getFloatTimeDomainData(b);let m=0;for(let i=0;i<b.length;i++){const x=Math.abs(b[i]);if(x>m)m=x}E8UI.lv=Math.max(m,E8UI.lv*Math.pow(.02,dt))}catch(x){}}
+  else E8UI.lv*=.9;
+  if(E8UI.mt)E8UI.mt.style.height=Math.min(100,Math.sqrt(E8UI.lv)*100)+'%';
+  if(E8UI.sd&&E8UI.sc){E8UI.sd=false;e8DrawScope(E8UI.sc)}
+  if(E8UI.orb)e8DrawOrb(E8UI.orb,dt);
+  E8UI.raf=requestAnimationFrame(e8Loop);
+}
+function closeE808(){E8UI.open=false;cancelAnimationFrame(E8UI.raf);Object.keys(E8UI.kv).forEach(p=>{try{E8UI.kv[p].off(ac.currentTime)}catch(x){}});E8UI.kv={};const o=document.getElementById('e8ed');if(o)o.remove();const t=T8();if(t&&typeof mountInst==='function'&&insShownAny(t)){try{mountInst(t)}catch(x){}}}
+addEventListener('resize',()=>{if(E8UI.open)e8Fit()});
+addEventListener('keydown',ev=>{if(E8UI.open&&ev.key==='Escape'){ev.stopPropagation();closeE808()}},true);
+
 
 /* ---------------- FX Riser / Impact ---------------- */
 const SFX_KINDS={riser:'Riser',down:'Downlifter',sweep:'Noise sweep',impact:'Impact'};
@@ -5763,10 +6085,11 @@ function mountInst(t){
     const b=document.createElement('div');b.className='btnrow';b.innerHTML='<button class="mini">▶ Audition</button>';b.firstChild.onclick=()=>auditionTrack(t,h.sub>.5||h.cut<.4?41:65,.7);box.appendChild(b);
   }else if(t.type==='e808'){
     head.textContent='808 Bass / Kick';box.appendChild(head);const e=e8P(t);
-    box.appendChild(selRow('Preset',Object.assign({'':'Choose…'},E8_NAMES),'',v=>{if(!v)return;t.e8=Object.assign({},E8_DEF,E8_PRE[v]);applyDrive(t);mountInst(t);changed();auditionTrack(t,36,.8)}));
+    const ob=document.createElement('div');ob.className='btnrow';ob.innerHTML='<button class="mini" style="flex:1;padding:8px;font-weight:600">Open the 808 editor</button>';ob.firstChild.onclick=()=>openE808(t);box.appendChild(ob);
+    box.appendChild(selRow('Preset',Object.assign({'':'Choose…'},E8_NAMES),'',v=>{if(!v)return;t.e8=Object.assign({},E8_DEF,E8_PRE[v],{pn:v});applyDrive(t);mountInst(t);changed();auditionTrack(t,36,.8)}));
     box.appendChild(selRow('Mode',{bass:'Bass (note length, glide)',kick:'Kick (one-shot)'},e.mode,v=>{e.mode=v;mountInst(t);changed()}));
     box.appendChild(selRow('Overload',E8_MODES,e.dm,v=>{e.dm=v;applyDrive(t);changed();auditionTrack(t,36,.6)}));
-    box.appendChild(instRows(t,e,E8_SPEC.filter(d=>!(e.mode==='kick'&&d.b)),key=>{if(key==='drive'||key==='clip'||key==='lp')applyDrive(t)}));
+    box.appendChild(instRows(t,e,E8_SPEC.filter(d=>!(e.mode==='kick'&&d.b)),()=>applyDrive(t)));
     const b=document.createElement('div');b.className='btnrow';b.innerHTML='<button class="mini">▶ Audition</button>';b.firstChild.onclick=()=>auditionTrack(t,36,e.mode==='kick'?.6:.9);box.appendChild(b);
     const hint=document.createElement('div');hint.className='eqhint';hint.style.margin='6px 0 0';hint.textContent=e.mode==='kick'?'Kick mode: every note is a one-shot kick, the note length does not matter. Pitch drop and Drop time set the punch, Decay the length, Overload the distortion. Tune the kick by the note (C2 is a good start).':'Bass mode: the 808 decays by itself, the end of the note releases it. A note that starts while the last one still sounds slides from it when Glide is above zero. Overload picks the distortion curve. Switch the Mode to Kick to put a kick in the same track.';box.appendChild(hint);
   }else if(t.type==='ls'){lsInst(t,box,head)

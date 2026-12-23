@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.32 (2026-12-23)
+
+### The 808 editor
+- **A full editor window for the 808 Bass / Kick** (button "Open the 808 editor" in its inspector): sound source with a live waveform and shape buttons, glide with three curves and a glide mode, a visualiser that moves with the track's level, ADSR faders, tune, fine tune and keytrack, the overload section (Tube, Clip, Tape, Fold and a list with the other curves) with Drive, Crush, Warmth, Mix and Clip, the three low-end boosts, the filter with Resonance and 12 or 24 dB, a clipper with Soft, Hard and Ceiling, a preset browser (‹ name ›) with a style tag, Mono / Legato / Glide, Bass / Kick, Octave, an output level with a meter and a playable keyboard.
+- **Kick duck:** pick a kick track and the 808 ducks to it (Duck, Threshold, Release). It keeps one compressor insert with a sidechain on the track, so it works in the page and in the engine, in the bounce and in the export.
+- Four new presets: Heavy Drill 808, Clean Sub, Tape 808 and Punchy 808.
+- Drag a knob up or down, double-click to reset, Shift for fine steps, the wheel works too. Escape closes the window; undo and redo update it.
+
 ## 1.2.31 (2026-12-23)
 
 ### 808 Bass / Kick: a deeper sound (page and engine)
