@@ -234,6 +234,7 @@ private:
             else if (cmd == "note") r.liveNote ((int) m.getProperty ("track", 0), (int) m.getProperty ("pitch", 60), (float) (double) m.getProperty ("vel", 0.8), (bool) m.getProperty ("on", true));
             else if (cmd == "plugscan") { if (app.plugins) app.plugins->scan(); }
             else if (cmd == "plugreload") { if (app.plugins) app.plugins->reload (m.getProperty ("key", "").toString().toStdString()); }
+            else if (cmd == "plugpaths") { if (app.plugins) { juce::StringArray p; if (auto* a = m.getProperty ("paths", juce::var()).getArray()) for (const auto& v : *a) if (v.toString().isNotEmpty()) p.add (v.toString()); app.plugins->setExtraPaths (p); } }
             else if (cmd == "plugmode") { if (app.plugins) app.plugins->setSandbox ((bool) m.getProperty ("isolate", true)); }
             else if (cmd == "plugeditor") { if (app.plugins) app.plugins->openEditor (m.getProperty ("key", "").toString().toStdString()); }
             else if (cmd == "probe") r.setProbe ((int) m.getProperty ("kind", 0), (int) m.getProperty ("id", 0), (int) m.getProperty ("fx", 0));

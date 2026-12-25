@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.33 (2026-12-25)
+
+### Plug-ins: where they are found
+- **Mac: Audio Units (AU) are scanned as well as VST3.** Before, only the two VST3 folders were looked at, so plug-ins in other places were never seen. Audio Unit plug-ins show their format in the list.
+- **Your own plug-in folders:** press **Folder…** in the Plugins tab, choose the folder where your plug-ins live, and the engine scans it too. The list shows every place that is scanned, your folders (with ✕ to remove one) and the files that could not be loaded.
+- Plug-ins are a desktop feature (Windows and Mac). The Android app has no plug-in list, as plug-ins cannot be installed there.
+
+### Samples: add a whole folder
+- **Folder…** in the Samples tab adds every audio file in a folder and its subfolders (wav, mp3, ogg, flac, m4a, aac, aif). You can also **drop a folder** on the list.
+- Each folder gets its own group in the library with a ✕ to remove the whole folder. Files that are already there are skipped. Works on Windows, Mac and Android (Android uses the system folder picker).
+- Removing a sample now also frees its stored data.
+
 ## 1.2.32 (2026-12-23)
 
 ### The 808 editor

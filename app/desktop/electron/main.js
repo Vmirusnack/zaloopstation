@@ -1,6 +1,6 @@
 // zaloopstation desktop shell: the whole DAW is one web page (www/index.html) shown in a Chromium window.
 // Unlike a browser tab, MIDI keyboards work without any permission prompt and the page keeps running in the background.
-const { app, BrowserWindow, session, Menu, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, session, Menu, shell, ipcMain, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
@@ -73,6 +73,12 @@ ipcMain.handle('engine:start', async () => {
   return ok ? { ok: true } : { ok: false, error: 'Could not connect to LoopEngine. ' + engineErr.slice(-300) };
 });
 ipcMain.on('engine:send', (_e, obj) => { if (engineSock && !engineSock.destroyed) engineSock.write(JSON.stringify(obj) + '\n'); });
+// a folder chosen by the user (plug-in folders): resolves the path, or '' when cancelled
+ipcMain.handle('dialog:folder', async (e) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], title: 'Choose a folder' });
+  return r.canceled || !r.filePaths.length ? '' : r.filePaths[0];
+});
 ipcMain.handle('engine:status', () => ({ connected: !!engineSock, running: !!engineProc, exe: engineExe() }));
 app.on('before-quit', () => { try { if (engineSock) engineSock.destroy(); } catch (e) { /* ignore */ } try { if (engineProc) engineProc.kill(); } catch (e) { /* ignore */ } });
 

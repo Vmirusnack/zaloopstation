@@ -24,6 +24,12 @@ target_compile_definitions(LoopEngine PRIVATE
   JUCE_MODAL_LOOPS_PERMITTED=0
   JUCE_PLUGINHOST_VST3=1)
 
+# Audio Units (macOS): hosted next to VST3, so Mac plug-ins that only exist as AU are found
+if(APPLE)
+  target_compile_definitions(LoopEngine PRIVATE JUCE_PLUGINHOST_AU=1)
+  target_link_libraries(LoopEngine PRIVATE "-framework AudioUnit" "-framework CoreAudioKit")
+endif()
+
 target_link_libraries(LoopEngine PRIVATE
   juce::juce_audio_devices
   juce::juce_audio_processors
@@ -46,6 +52,11 @@ target_compile_definitions(LoopPluginHost PRIVATE
   JUCE_USE_CURL=0
   JUCE_MODAL_LOOPS_PERMITTED=0
   JUCE_PLUGINHOST_VST3=1)
+
+if(APPLE)
+  target_compile_definitions(LoopPluginHost PRIVATE JUCE_PLUGINHOST_AU=1)
+  target_link_libraries(LoopPluginHost PRIVATE "-framework AudioUnit" "-framework CoreAudioKit")
+endif()
 
 target_link_libraries(LoopPluginHost PRIVATE
   juce::juce_audio_processors

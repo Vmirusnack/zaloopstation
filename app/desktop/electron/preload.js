@@ -7,5 +7,6 @@ contextBridge.exposeInMainWorld('loopEngine', {
   start: () => ipcRenderer.invoke('engine:start'),        // resolves {ok, error?}
   send: (obj) => ipcRenderer.send('engine:send', obj),
   onMessage: (f) => { listeners.add(f); return () => listeners.delete(f); },
-  status: () => ipcRenderer.invoke('engine:status')
+  status: () => ipcRenderer.invoke('engine:status'),
+  pickFolder: () => ipcRenderer.invoke('dialog:folder')
 });

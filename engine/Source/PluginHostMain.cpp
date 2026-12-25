@@ -65,9 +65,9 @@ public:
     void initialise (const juce::String&) override
     {
         auto a = getCommandLineParameterArray();
-        if (a.size() >= 3 && a[0] == "--scan") { scan (juce::File (a[1]), juce::File (a[2])); setApplicationReturnValue (0); quit(); return; }
+        if (a.size() >= 4 && a[0] == "--scan") { scan (juce::File (a[1]), juce::File (a[2]), juce::File (a[3]), a); setApplicationReturnValue (0); quit(); return; }
         if (a.size() >= 9 && a[0] == "--plugin") { if (! openPlugin (a)) { setApplicationReturnValue (2); quit(); } return; }
-        std::fputs ("usage: LoopPluginHost --plugin <shm> <tag> <desc.xml> <state|-> <rate> <block> <inst> | --scan <list.xml> <crash file>\n", stderr);
+        std::fputs ("usage: LoopPluginHost --plugin <shm> <tag> <desc.xml> <state|-> <rate> <block> <inst> | --scan <list.xml> <crash file> <failed file> [folder ...]\n", stderr);
         setApplicationReturnValue (1); quit();
     }
     void shutdown() override { stopTimer(); window.reset(); audio.reset(); proc.reset(); }
@@ -76,8 +76,9 @@ public:
 
 private:
     // ---------------- scanning ----------------
-    void scan (const juce::File& listFile, const juce::File& crashFile)
+    void scan (const juce::File& listFile, const juce::File& crashFile, const juce::File& failedFile, const juce::StringArray& args)
     {
+        juce::StringArray failed;
         juce::AudioPluginFormatManager fm; fm.addDefaultFormats();
         juce::KnownPluginList list;
         if (auto xml = juce::XmlDocument::parse (listFile)) list.recreateFromXml (*xml);
@@ -86,15 +87,18 @@ private:
         for (int f = 0; f < fm.getNumFormats(); ++f)
         {
             auto* fmt = fm.getFormat (f);
-            juce::PluginDirectoryScanner sc (list, *fmt, fmt->getDefaultLocationsToSearch(), true, crashFile, false);
+            juce::FileSearchPath where (fmt->getDefaultLocationsToSearch()); for (int i = 4; i < args.size(); ++i) where.addIfNotAlreadyThere (juce::File (args[i]));   // the folders the user added
+            juce::PluginDirectoryScanner sc (list, *fmt, where, true, crashFile, false);
             juce::String name;
             while (sc.scanNextFile (true, name))
             {
                 if (auto xml = list.createXml()) xml->writeTo (listFile);   // after every file: if the next plug-in crashes the host, what was found stays
                 say ("P", name.toStdString());
             }
+            for (const auto& ff : sc.getFailedFiles()) failed.addIfNotAlreadyThere (fmt->getName() + ": " + ff);
         }
         if (auto xml = list.createXml()) xml->writeTo (listFile);
+        failedFile.replaceWithText (failed.joinIntoString ("\n"));
     }
 
     // ---------------- one plug-in ----------------
