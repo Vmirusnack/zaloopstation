@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.36 (2026-12-26)
+- **Samples: a folder shows up as a tree.** One added folder is one entry in the library. Open it to see its subfolders, open those to go deeper, like a file manager. Before, every subfolder was a separate long entry. A folder's number is all the files inside it, and its ✕ removes the folder with everything in it. When you search, the matching files are shown inside their folders.
+
 ## 1.2.35 (2026-12-26)
 - Plug-ins: when the engine inside the app is an old one (it does not report the folders it scans), the Plugins tab now says so, with what to do. Before, it only said "the engine did not say". Installers older than 1.2.34 carry such an engine, so they ignore the folders you add and cannot see AU plug-ins.
 

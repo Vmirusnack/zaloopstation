@@ -99,7 +99,7 @@ input[type=range]{accent-color:var(--accent);margin:0;cursor:pointer}
 #lib h5.lbh .tt{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #lib h5.lbh .n{font-weight:500;opacity:.7;letter-spacing:0}#lib h5.lbh .n:empty,#lib h5.lbh .n:is([data-z]){display:none}
 #lib h5.lbh .mini{text-transform:none;letter-spacing:0}
-#lib .lbb{padding:2px 0 4px}
+#lib .lbb{padding:2px 0 4px}#lib .lbb .lbb{margin-left:9px;padding-left:5px;border-left:1px solid color-mix(in srgb,var(--sel) 80%,transparent)}
 #lib .lbr{display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:var(--r2);border:1px solid transparent;cursor:grab;user-select:none}
 #lib .lbr:hover{background:var(--sel)}
 #lib .lbr.sel{background:var(--sel);border-color:var(--edge)}
@@ -11785,7 +11785,7 @@ function libToggle(force){
 function libRow(k,id,color,ic,name,sub,btns){
   return `<div class="lbr${LIB.sel===k+':'+id?' sel':''}${LIB.playing===k+':'+id?' pv':''}" draggable="true" data-k="${k}" data-id="${esc(String(id))}"><span class="ic" style="--ic:${color}">${esc(ic)}</span><span class="tx"><b>${esc(name)}</b><small>${esc(sub||'')}</small></span>${btns||''}</div>`;
 }
-const libIsOpen=k=>LIB.q?true:(k in LIB.op?!!LIB.op[k]:(!!LIB_OPEN0[k]||(k.slice(0,4)==='s:f:'&&LIB.nf<=6)));
+const libIsOpen=k=>LIB.q?true:(k in LIB.op?!!LIB.op[k]:(!!LIB_OPEN0[k]||(k.slice(0,4)==='s:f:'&&k.indexOf('/')<0&&LIB.nf<=1)));
 function libSec(k,title,n,extra,body){const o=libIsOpen(k);return `<h5 class="lbh${o?' open':''}" data-sec="${esc(k)}" role="button" tabindex="0" aria-expanded="${o}"><i>${o?'▾':'▸'}</i><span class="tt">${title}</span><span class="n">${n||""}</span><span class="sp"></span>${extra||''}</h5>${o?`<div class="lbb">${body}</div>`:''}`}
 function libRender(){
   const el=$('lib');if(!el)return;
@@ -11806,10 +11806,15 @@ function libRender(){
     const kicks=KICK_PACK.filter(it=>libMatch('zaag kick '+it.n,it.key));
     h+=libSec('s:kicks','Kicks · Zaag pack',kicks.length,'',kicks.map(it=>libRow('kick',it.n,'#ff3df0','K','Zaag Kick '+String(it.n).padStart(2,'0'),'Key '+it.key,'<button class="mini" data-a="add" title="Add to the project at the playhead">＋</button>')).join('')||'<div class="lnone">Nothing matches.</div>');
     const mine=LIB.my.filter(m=>libMatch(m.name,m.folder||'')),mrow=m=>libRow('my',m.id,'#29e0ff','S',m.name,m.dur?m.dur.toFixed(1)+' s':'','<button class="mini" data-a="sl" title="Load into the Slicer">✂</button><button class="mini" data-a="add" title="Add to the project at the playhead">＋</button><button class="mini" data-a="rm" title="Remove from the library">✕</button>');
-    const loose=mine.filter(m=>!m.folder),dirs={};mine.forEach(m=>{if(m.folder)(dirs[m.folder]=dirs[m.folder]||[]).push(m)});
-    LIB.nf=new Set(LIB.my.map(m=>m.folder).filter(Boolean)).size;
+    const loose=mine.filter(m=>!m.folder),root={kids:{},files:[],n:0};
+    mine.forEach(m=>{if(!m.folder)return;let nd=root,path='';m.folder.split('/').filter(Boolean).forEach(seg=>{path+=(path?'/':'')+seg;nd=nd.kids[seg]=nd.kids[seg]||{name:seg,path,kids:{},files:[],n:0}});nd.files.push(m)});
+    const cnt=nd=>{nd.n=nd.files.length+Object.values(nd.kids).reduce((a,k)=>a+cnt(k),0);return nd.n};cnt(root);
+    LIB.nf=Object.keys(root.kids).length;
+    /* a folder tree: open a folder to see its folders and files, like a file browser */
+    const tree=nd=>Object.keys(nd.kids).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(k=>{const c=nd.kids[k];
+      return libSec('s:f:'+c.path,'<span title="'+esc(c.path)+'">📁 '+esc(c.name)+'</span>',c.n,'<button class="mini" data-a="rmf" data-f="'+esc(c.path)+'" title="Remove this folder and everything in it from the library">✕</button>',tree(c)+c.files.map(mrow).join(''))}).join('');
     h+=libSec('s:my','My samples',loose.length,'<button class="mini" data-a="impf" title="Add a whole folder, with the folders inside it">Folder…</button><button class="mini" data-a="imp" title="Import audio files into your library">Import…</button>',loose.map(mrow).join('')||'<div class="lnone">'+(LIB.nf?'Loose files you import appear here.':'Import wav, mp3, ogg or flac files, add a whole folder, or drop files or folders here. They stay on this device.')+'</div>');
-    Object.keys(dirs).sort((a,b)=>a.localeCompare(b)).forEach(f=>{h+=libSec('s:f:'+f,'<span title="'+esc(f)+'">📁 '+esc(f)+'</span>',dirs[f].length,'<button class="mini" data-a="rmf" data-f="'+esc(f)+'" title="Remove this whole folder from the library">✕</button>',dirs[f].map(mrow).join(''))});
+    h+=tree(root);
   }else{
     const pa=audioClips().filter(c=>libMatch(c.name||'audio'));
     h+=(pa.map(c=>{const a=AUD[c.id];return libRow('pa',c.id,'#9a6bff','A',c.name||'audio',a?a.buf.duration.toFixed(1)+' s · used '+c.n+'×':'missing','<button class="mini" data-a="add" title="Add another copy at the playhead">＋</button>')}).join('')||'<div class="lnone">Audio on your tracks shows up here.</div>');
@@ -11925,7 +11930,7 @@ function libBind(){
     if(a&&a.dataset.a==='delpf'){EB.plugDelFolder(a.dataset.f);return}
     if(a&&a.dataset.a==='iso'){EB.plugIsoSet(a.checked);return}
     if(a&&a.dataset.a==='impf'){libPickFolder();return}
-    if(a&&a.dataset.a==='rmf'){const f=a.dataset.f;LIB.my.filter(m=>m.folder===f).forEach(m=>{delete LIB.cache['my:'+m.id];try{idbDel('lib'+m.id)}catch(x){}});LIB.my=LIB.my.filter(m=>m.folder!==f);libSave();libRender();toast('Folder removed from the library');return}
+    if(a&&a.dataset.a==='rmf'){const f=a.dataset.f,inF=m=>m.folder===f||(m.folder||'').startsWith(f+'/');LIB.my.filter(inF).forEach(m=>{delete LIB.cache['my:'+m.id];try{idbDel('lib'+m.id)}catch(x){}});LIB.my=LIB.my.filter(m=>!inF(m));libSave();libRender();toast('Folder removed from the library');return}
     if(a&&a.dataset.a==='imp'){const i=document.createElement('input');i.type='file';i.multiple=true;i.accept='audio/*,.wav,.mp3,.ogg,.flac,.m4a';i.onchange=()=>libImport([...i.files]);i.click();return}
     if(!row)return;const k=row.dataset.k,id=row.dataset.id;
     if(a){const w=a.dataset.a;
