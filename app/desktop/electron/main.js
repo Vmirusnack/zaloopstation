@@ -63,6 +63,7 @@ ipcMain.handle('engine:start', async () => {
     const exe = engineExe();
     if (!exe) return { ok: false, error: 'LoopEngine is not part of this build' };
     try { if (process.platform !== 'win32') fs.chmodSync(exe, 0o755); } catch (e) { /* ignore */ }
+    try { if (process.platform !== 'win32') fs.chmodSync(path.join(path.dirname(exe), 'LoopPluginHost'), 0o755); } catch (e) { /* ignore */ }
     engineErr = '';
     engineProc = spawn(exe, ['--port', String(ENGINE_PORT)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     engineProc.stderr.on('data', d => { engineErr += d.toString(); if (engineErr.length > 4000) engineErr = engineErr.slice(-4000); });

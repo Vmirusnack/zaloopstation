@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.37 (2026-12-26)
+
+### Plug-ins: finding out why none are found
+- **The Plugins tab now shows what the engine really sees:** every place it looks in (Audio Units are listed as "every installed plug-in the system lists"), how many VST3, AU and VST2 files lie in each of those folders (VST2 `.vst` and CLAP plug-ins are not supported, so they never appear in the list), and messages from the scan itself.
+- **A plug-in that failed once is tried again** on every scan. A scan that went wrong in an older version could leave plug-ins on a hidden "failed" list for ever.
+- If the plug-in host program cannot be started, the scan runs inside the engine instead of finding nothing. The host is also given permission to run on Mac, as the engine already was.
+
 ## 1.2.36 (2026-12-26)
 - **Samples: a folder shows up as a tree.** One added folder is one entry in the library. Open it to see its subfolders, open those to go deeper, like a file manager. Before, every subfolder was a separate long entry. A folder's number is all the files inside it, and its ✕ removes the folder with everything in it. When you search, the matching files are shown inside their folders.
 

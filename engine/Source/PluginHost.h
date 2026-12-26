@@ -161,9 +161,16 @@ public:
         if (scanning.exchange (true)) return;
         sendList();
         if (sandbox.load()) { scanInHost(); return; }
+        scanLocal();
+    }
+    // the same scan inside the engine (no plug-in host): used when the host is not there or cannot start
+    void scanLocal()
+    {
         std::thread ([this]
         {
             juce::KnownPluginList found; juce::StringArray fails;
+            if (auto xml = juce::XmlDocument::parse (listFile)) found.recreateFromXml (*xml);
+            found.clearBlacklistedFiles();   // plug-ins that failed once are tried again: a scan that went wrong earlier must not hide them for ever
             for (int f = 0; f < fm.getNumFormats(); ++f)
             {
                 auto* fmt = fm.getFormat (f);
@@ -184,19 +191,25 @@ public:
         std::thread ([this]
         {
             auto crash = listFile.getSiblingFile ("scan-crashed.txt"); listFile.getParentDirectory().createDirectory();
+            { juce::KnownPluginList kl; if (auto xml = juce::XmlDocument::parse (listFile)) { kl.recreateFromXml (*xml); kl.clearBlacklistedFiles(); if (auto x2 = kl.createXml()) x2->writeTo (listFile); } }
+            { std::lock_guard<std::mutex> lk (mtx); diag.clear(); }
+            hostFailed = false;
             for (int attempt = 0; attempt < 8; ++attempt)
             {
                 juce::ChildProcess c;
                 juce::StringArray args { hostExe.getFullPathName(), "--scan", listFile.getFullPathName(), crash.getFullPathName(), listFile.getSiblingFile ("scan-failed.txt").getFullPathName() }; { std::lock_guard<std::mutex> lk (mtx); for (const auto& e : extra) args.add (e); }
-                if (! c.start (args, 0)) break;
+                if (! c.start (args, 0)) { note ("the plug-in host could not be started: " + hostExe.getFullPathName()); hostFailed = true; break; }
                 const bool finished = c.waitForProcessToFinish (240000);
                 if (! finished) { c.kill(); continue; }
-                if (c.getExitCode() == 0) break;
+                if (c.getExitCode() == 0) { hostFailed = false; break; }
+                note ("the plug-in host ended with code " + juce::String ((int) c.getExitCode()));
             }
             if (auto xml = juce::XmlDocument::parse (listFile)) { juce::KnownPluginList kl; kl.recreateFromXml (*xml); std::lock_guard<std::mutex> lk (mtx); descs = kl.getTypes(); failed.clear(); failed.addLines (listFile.getSiblingFile ("scan-failed.txt").loadFileAsString()); failed.removeEmptyStrings(); }
+            if (hostFailed.load()) { note ("scanning inside the engine instead"); scanLocal(); return; }
             scanning = false; sendList();
         }).detach();
     }
+    void note (const juce::String& t) { std::lock_guard<std::mutex> lk (mtx); diag.add (t); }
     // the folders the user added for the scan (the default VST3 / Audio Unit folders are always scanned)
     void setExtraPaths (const juce::StringArray& p) { { std::lock_guard<std::mutex> lk (mtx); extra = p; } sendList(); }
     juce::FileSearchPath locationsFor (juce::AudioPluginFormat* fmt)
@@ -212,9 +225,35 @@ public:
           for (const auto& d : descs) { auto* o = new juce::DynamicObject(); o->setProperty ("id", d.createIdentifierString()); o->setProperty ("name", d.name); o->setProperty ("vendor", d.manufacturerName); o->setProperty ("inst", d.isInstrument); o->setProperty ("fmt", d.pluginFormatName); a.add (juce::var (o)); } }
         auto* o = new juce::DynamicObject(); o->setProperty ("t", "plugins"); o->setProperty ("scanning", scanning.load()); o->setProperty ("list", a);
         juce::Array<juce::var> where, mine, bad;   // where the scan looks: "format: folder", the folders the user added, the files that could not be read
-        for (int f = 0; f < fm.getNumFormats(); ++f) { auto* fmt = fm.getFormat (f); auto fs = locationsFor (fmt); for (int i = 0; i < fs.getNumPaths(); ++i) where.add (fmt->getName() + ": " + fs[i].getFullPathName() + (fs[i].isDirectory() ? "" : "  (missing)")); }
+        for (int f = 0; f < fm.getNumFormats(); ++f) { auto* fmt = fm.getFormat (f); auto fs = locationsFor (fmt); if (fs.getNumPaths() == 0) where.add (fmt->getName() + ": every installed plug-in the system lists"); for (int i = 0; i < fs.getNumPaths(); ++i) where.add (fmt->getName() + ": " + fs[i].getFullPathName() + (fs[i].isDirectory() ? "" : "  (missing)")); }
         { std::lock_guard<std::mutex> lk (mtx); for (const auto& e : extra) mine.add (e); for (const auto& e : failed) bad.add (e); }
-        o->setProperty ("where", where); o->setProperty ("mine", mine); o->setProperty ("failed", bad);
+        juce::Array<juce::var> inv, dg;   // what really lies in those folders, by kind, and what the scan itself had to say
+        {
+            juce::StringArray dirs;
+            for (int f = 0; f < fm.getNumFormats(); ++f) { auto fs = locationsFor (fm.getFormat (f)); for (int i = 0; i < fs.getNumPaths(); ++i) dirs.addIfNotAlreadyThere (fs[i].getFullPathName()); }
+           #if JUCE_MAC
+            dirs.addIfNotAlreadyThere ("/Library/Audio/Plug-Ins/Components"); dirs.addIfNotAlreadyThere ("/Library/Audio/Plug-Ins/VST");
+            dirs.addIfNotAlreadyThere (juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Audio/Plug-Ins/Components").getFullPathName());
+            dirs.addIfNotAlreadyThere (juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Audio/Plug-Ins/VST").getFullPathName());
+           #endif
+            for (const auto& d : dirs)
+            {
+                juce::File dir (d); if (! dir.isDirectory()) continue;
+                int v3 = 0, au = 0, v2 = 0, other = 0;
+                for (const auto& e : dir.findChildFiles (juce::File::findFilesAndDirectories, true, "*", juce::File::FollowSymlinks::no))
+                {
+                    auto x = e.getFileExtension().toLowerCase();
+                    if (x == ".vst3") ++v3; else if (x == ".component") ++au; else if (x == ".vst" || x == ".dll") ++v2; else if (x == ".clap" || x == ".aaxplugin") ++other;
+                    if (v3 + au + v2 + other > 4000) break;
+                }
+                juce::String t = d + ": ";
+                t << v3 << " VST3, " << au << " AU, " << v2 << " VST2 (not supported)"; if (other > 0) t << ", " << other << " CLAP/AAX (not supported)";
+                inv.add (t);
+            }
+            std::lock_guard<std::mutex> lk (mtx); for (const auto& e : diag) dg.add (e);
+            dg.add (juce::String ("scan host: ") + (hostExe.existsAsFile() ? hostExe.getFullPathName() : juce::String ("missing, the scan runs inside the engine")));
+        }
+        o->setProperty ("where", where); o->setProperty ("mine", mine); o->setProperty ("failed", bad); o->setProperty ("inv", inv); o->setProperty ("diag", dg);
         push (juce::var (o));
     }
     void openEditor (const std::string& key)
@@ -329,6 +368,6 @@ private:
     }
 
     Push push; juce::AudioPluginFormatManager fm; juce::File listFile; juce::StringArray extra, failed;
-    std::mutex mtx; juce::Array<juce::PluginDescription> descs; std::map<std::string, std::shared_ptr<Slot>> slots; std::atomic<bool> scanning { false }; std::atomic<bool> sandbox { false }; juce::File hostExe; int tick = 0;
+    std::mutex mtx; juce::Array<juce::PluginDescription> descs; juce::StringArray diag; std::atomic<bool> hostFailed { false }; std::map<std::string, std::shared_ptr<Slot>> slots; std::atomic<bool> scanning { false }; std::atomic<bool> sandbox { false }; juce::File hostExe; int tick = 0;
 };
 }
