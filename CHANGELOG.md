@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.40 (2026-12-26)
+- **Plug-ins in their own process finally start.** The plug-in host program refused to start because of an off-by-one in its start check (it waited for nine arguments but the engine sends eight), so it ended with exit code 1 before it loaded anything. This has been wrong since plug-in isolation arrived in 1.2.28, on Windows and Mac alike. Serum, Phase Plant and others should load now.
+- **Scanning shows its progress.** The plug-ins found so far appear in the list while the scan goes on, VST3 plug-ins are scanned before Audio Units (those are slow to check the first time), and a scan is only given up when it has not found anything new for four minutes. Before, the list stayed empty until the very end.
+- If the engine ever sends the app a message the app cannot read, the Plugins tab says so.
+
 ## 1.2.39 (2026-12-26)
 - **Plug-ins: why a plug-in could not be loaded.** When the plug-in host program dies while it loads a plug-in, the message now tells its exit code, the last step it reached (reading the description, loading the plug-in, preparing it, starting the audio thread) and, on a Mac, the key lines of the newest crash report (signal and the functions where it stopped). Before, it only said that the host stopped.
 

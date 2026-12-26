@@ -66,7 +66,8 @@ public:
     {
         auto a = getCommandLineParameterArray();
         if (a.size() >= 4 && a[0] == "--scan") { scan (juce::File (a[1]), juce::File (a[2]), juce::File (a[3]), a); setApplicationReturnValue (0); quit(); return; }
-        if (a.size() >= 9 && a[0] == "--plugin") { if (! openPlugin (a)) { setApplicationReturnValue (2); quit(); } return; }
+        if (a.size() >= 8 && a[0] == "--plugin")   // "--plugin" and the seven things the engine passes (see RemoteProc::start)
+ { if (! openPlugin (a)) { setApplicationReturnValue (2); quit(); } return; }
         std::fputs ("usage: LoopPluginHost --plugin <shm> <tag> <desc.xml> <state|-> <rate> <block> <inst> | --scan <list.xml> <crash file> <failed file> [folder ...]\n", stderr);
         setApplicationReturnValue (1); quit();
     }
@@ -84,7 +85,10 @@ private:
         if (auto xml = juce::XmlDocument::parse (listFile)) list.recreateFromXml (*xml);
         for (const auto& t : list.getTypes()) { bool there = false; for (int f = 0; f < fm.getNumFormats(); ++f) if (fm.getFormat (f)->getName() == t.pluginFormatName) there = fm.getFormat (f)->doesPluginStillExist (t); if (! there) list.removeType (t); }   // uninstalled ones go
         listFile.getParentDirectory().createDirectory();
-        for (int f = 0; f < fm.getNumFormats(); ++f)
+        juce::Array<int> order;   // VST3 first: Audio Units are slow to check, the plug-ins most people want should not wait for them
+        for (int f = 0; f < fm.getNumFormats(); ++f) if (fm.getFormat (f)->getName() == "VST3") order.add (f);
+        for (int f = 0; f < fm.getNumFormats(); ++f) if (fm.getFormat (f)->getName() != "VST3") order.add (f);
+        for (int f : order)
         {
             auto* fmt = fm.getFormat (f);
             juce::FileSearchPath where (fmt->getDefaultLocationsToSearch()); for (int i = 4; i < args.size(); ++i) where.addIfNotAlreadyThere (juce::File (args[i]));   // the folders the user added

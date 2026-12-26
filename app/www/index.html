@@ -10857,6 +10857,7 @@ EB.plugWhereHtml=()=>{
   const mine=P.mine||[],w=P.where||[],bad=P.failed||[],inv=P.inv||[],dg=P.diag||[];
   return '<div class="lnote"><b>Looks in</b>'+(w.map(x=>'<div class="lpath" title="'+esc(x)+'">'+esc(x)+'</div>').join('')||' <span>(the engine did not say. Update it)</span>')+'</div>'
     +'<div class="lnote"><b>Your folders</b>'+(mine.map(d=>'<div class="lpath"><span title="'+esc(d)+'">'+esc(d)+'</span><button class="mini" data-a="delpf" data-f="'+esc(d)+'" title="Stop looking in this folder">✕</button></div>').join('')||' <span>none yet. Press Folder… above to add one</span>')+'</div>'
+    +(EB.bad&&EB.bad.length?'<div class="lnote" style="color:#ff8a6b"><b>The engine sent a message the app could not read</b>'+EB.bad.map(x=>'<div class="lpath">'+esc(x)+'</div>').join('')+'</div>':'')
     +(inv.length?'<div class="lnote"><b>What is in those folders</b>'+inv.map(x=>'<div class="lpath" title="'+esc(x)+'">'+esc(x)+'</div>').join('')+'</div>':'')
     +(dg.length?'<div class="lnote"><b>Scan</b>'+dg.map(x=>'<div class="lpath" title="'+esc(x)+'">'+esc(x)+'</div>').join('')+'</div>':'')
     +(bad.length?'<div class="lnote"><b>Could not be loaded ('+bad.length+')</b>'+bad.slice(0,12).map(x=>'<div class="lpath" title="'+esc(x)+'">'+esc(x)+'</div>').join('')+(bad.length>12?'<div class="lpath">…and '+(bad.length-12)+' more</div>':'')+'</div>':'');
@@ -11068,6 +11069,7 @@ EB.msg=m=>{
   else if(m.t==='unsupported'){const k=(m.effects||[]).join(', ');if(k!==EB.warned){EB.warned=k;try{toast('Native engine skips effects it does not have yet: '+k)}catch(e){}}}
   else if(m.t==='sample'&&m.error){EB.smpErr=m.id+': '+m.error;if(EB.smpSent)EB.smpSent[m.id]=0;try{toast('Kick sample not loaded in the engine: '+m.error)}catch(e){}}
   else if(m.t==='wavetable'&&m.error){try{toast('Wavetable not loaded: '+m.error)}catch(e){}}
+  else if(m.t==='badline'){EB.bad=((EB.bad||[]).concat(m.len+' characters: '+String(m.head))).slice(-3)}
   else if(m.t==='closed'||m.t==='exit'){EB.on=false;EB.info=null;EB.last='';EB.err=m.t==='exit'?'The engine stopped'+(m.err?': '+String(m.err).slice(-160):''):'The engine connection closed';EB.paint()}
 };
 EB.paint=()=>{

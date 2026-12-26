@@ -199,8 +199,20 @@ public:
                 juce::ChildProcess c;
                 juce::StringArray args { hostExe.getFullPathName(), "--scan", listFile.getFullPathName(), crash.getFullPathName(), listFile.getSiblingFile ("scan-failed.txt").getFullPathName() }; { std::lock_guard<std::mutex> lk (mtx); for (const auto& e : extra) args.add (e); }
                 if (! c.start (args, 0)) { note ("the plug-in host could not be started: " + hostExe.getFullPathName()); hostFailed = true; break; }
-                const bool finished = c.waitForProcessToFinish (240000);
-                if (! finished) { c.kill(); continue; }
+                // as long as the host keeps adding plug-ins to the list it may take its time (the first scan of every Audio Unit takes minutes); what it has found so far is shown as it goes
+                auto lastMod = listFile.getLastModificationTime(); auto lastMove = juce::Time::getMillisecondCounter(); bool finished = false;
+                for (;;)
+                {
+                    if (c.waitForProcessToFinish (3000)) { finished = true; break; }
+                    auto mod = listFile.getLastModificationTime();
+                    if (mod != lastMod)
+                    {
+                        lastMod = mod; lastMove = juce::Time::getMillisecondCounter();
+                        if (auto xml = juce::XmlDocument::parse (listFile)) { juce::KnownPluginList kl; kl.recreateFromXml (*xml); { std::lock_guard<std::mutex> lk (mtx); descs = kl.getTypes(); } sendList(); }
+                    }
+                    else if (juce::Time::getMillisecondCounter() - lastMove > 240000) break;   // four minutes without a single new plug-in: the host is stuck
+                }
+                if (! finished) { c.kill(); note ("the plug-in host got stuck on one plug-in and was stopped"); continue; }
                 if (c.getExitCode() == 0) { hostFailed = false; break; }
                 note ("the plug-in host ended with code " + juce::String ((int) c.getExitCode()));
             }
