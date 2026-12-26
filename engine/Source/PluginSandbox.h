@@ -62,7 +62,7 @@ public:
             stopThread (1000); started = false;
         }
         es.m = nullptr; shm = nullptr; map.reset(); sig.close();
-        shmFile.deleteFile(); descFile.deleteFile(); stateFile.deleteFile();
+        shmFile.deleteFile(); shmFile.withFileExtension ("log").deleteFile(); descFile.deleteFile(); stateFile.deleteFile();
     }
     void command (le::ShmCmd c) { if (shm != nullptr && ready.load() && ! dead.load()) shm->cmd.store (c); }
     void beat() { if (shm != nullptr) shm->engineBeat.fetch_add (1); }
@@ -116,8 +116,35 @@ private:
         {
             const bool wasReady = ready.exchange (false); dead = true;
             if (wasReady) { if (ev.crashed) ev.crashed(); }
-            else if (ev.error) ev.error ("the plug-in host stopped before the plug-in was loaded (the plug-in may have crashed while loading)");
+            else if (ev.error) ev.error ("the plug-in host stopped before the plug-in was loaded (the plug-in may have crashed while loading)" + deathNote());
         }
+    }
+    // what is known about why the host died: its exit code, the last step it logged, and (on a Mac) the newest crash report
+    std::string deathNote()
+    {
+        child.waitForProcessToFinish (1500);
+        juce::String t = " [exit code " + juce::String ((int) child.getExitCode());
+        auto lines = juce::StringArray::fromLines (shmFile.withFileExtension ("log").loadFileAsString());
+        lines.removeEmptyStrings();
+        if (lines.size() > 0) t << "; last step: " << lines[lines.size() - 1];
+       #if JUCE_MAC
+        {
+            auto dir = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Logs/DiagnosticReports");
+            juce::File newest; juce::Time nt;
+            for (const auto& f : dir.findChildFiles (juce::File::findFiles, false, "LoopPluginHost*"))
+                if (f.getLastModificationTime() > nt && (juce::Time::getCurrentTime() - f.getLastModificationTime()).inSeconds() < 120) { newest = f; nt = f.getLastModificationTime(); }
+            if (newest.existsAsFile())
+            {
+                const auto txt = newest.loadFileAsString();
+                auto pick = [&] (const juce::String& key) { auto i = txt.indexOf (key); if (i < 0) return juce::String(); auto j = i + key.length(); return txt.substring (j, txt.indexOfChar (j, '"')); };
+                t << "; crash report: " << pick ("\"signal\":\"") << " " << pick ("\"type\":\"") << " " << pick ("\"indicator\":\"");
+                int at = std::max (0, txt.indexOf ("\"triggered\":true")), n = 0;
+                for (int i = txt.indexOf (at, "\"symbol\":\""); i >= 0 && n < 6; i = txt.indexOf (i + 10, "\"symbol\":\""), ++n)
+                { auto j = i + 10; t << (n == 0 ? "; at " : " < ") << txt.substring (j, txt.indexOfChar (j, '"')); }
+            }
+        }
+       #endif
+        return (t + "]").toStdString();
     }
     void handle (const std::string& l)
     {

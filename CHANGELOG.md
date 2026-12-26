@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.39 (2026-12-26)
+- **Plug-ins: why a plug-in could not be loaded.** When the plug-in host program dies while it loads a plug-in, the message now tells its exit code, the last step it reached (reading the description, loading the plug-in, preparing it, starting the audio thread) and, on a Mac, the key lines of the newest crash report (signal and the functions where it stopped). Before, it only said that the host stopped.
+
 ## 1.2.38 (2026-12-26)
 - Plug-ins: counting what lies in the scanned folders (new in 1.2.37) now runs in the background, only a few levels deep and without opening plug-in bundles. A huge folder such as `/Library/Audio` could keep the engine busy for minutes, so it looked as if the engine did not run.
 - The Plugins tab says why the engine is not running (the reason the engine gave, if any), and starts the engine by itself when it is not running.

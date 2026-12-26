@@ -102,31 +102,39 @@ private:
     }
 
     // ---------------- one plug-in ----------------
+    // where the host got to: the engine reads this when the host dies without a word
+    void crumb (const char* what) { if (log.getFullPathName().isNotEmpty()) log.appendText (juce::String (what) + "\n"); }
+    juce::File log;
     bool openPlugin (const juce::StringArray& a)
     {
-        const juce::File shmFile (a[1]); tag = a[2].toStdString();
+        const juce::File shmFile (a[1]); log = shmFile.withFileExtension ("log"); log.deleteFile(); crumb ("started"); tag = a[2].toStdString();
         const double sr = a[5].getDoubleValue(); const int block = std::max (64, a[6].getIntValue()); isInst = a[7].getIntValue() != 0;
         map = std::make_unique<juce::MemoryMappedFile> (shmFile, juce::MemoryMappedFile::readWrite, false);
         if (map->getData() == nullptr || map->getSize() < (size_t) sizeof (le::Shm)) { say ("E", "the host could not map the shared memory"); return false; }
-        shm = static_cast<le::Shm*> (map->getData());
+        shm = static_cast<le::Shm*> (map->getData()); crumb ("shared memory mapped");
         if (shm->magic != le::kShmMagic || shm->version != le::kShmVersion) { say ("E", "the engine and the plug-in host are different versions"); return false; }
         if (! sig.open (tag)) { say ("E", "the host could not open the wake-up signal"); return false; }
 
+        crumb ("wake-up signal opened");
         juce::PluginDescription d;
         { auto xml = juce::XmlDocument::parse (juce::File (a[3])); if (xml == nullptr || ! d.loadFromXml (*xml)) { say ("E", "the plug-in description could not be read"); return false; } }
         std::string state; if (a[4] != "-") state = juce::File (a[4]).loadFileAsString().toStdString();
 
+        crumb ("loading the plug-in");
         juce::AudioPluginFormatManager fm; fm.addDefaultFormats();
         juce::String err;
         proc = fm.createPluginInstance (d, sr, block, err);
+        crumb (proc != nullptr ? "plug-in loaded" : "plug-in did not load");
         if (proc == nullptr) { say ("E", err.isNotEmpty() ? err.toStdString() : std::string ("the plug-in did not load")); return false; }
-        lej::configureInstance (*proc, isInst, sr, block, state);
+        lej::configureInstance (*proc, isInst, sr, block, state); crumb ("plug-in prepared");
         lastState = lej::stateOf (*proc);
 
         audio = std::make_unique<AudioLoop> (shm, sig, *proc, isInst);
         if (! audio->startRealtimeThread (juce::Thread::RealtimeOptions().withPriority (8))) audio->startThread (juce::Thread::Priority::highest);
+        crumb ("audio thread started");
         shm->latency.store (proc->getLatencySamples());
         shm->hostReady.store (1);
+        crumb ("ready");
         say ("L", std::to_string (proc->getLatencySamples()) + " " + proc->getName().toStdString());
         lastEngineBeat = shm->engineBeat.load(); beatAt = juce::Time::getMillisecondCounterHiRes();
         startTimer (30);
