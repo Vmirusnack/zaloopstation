@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.35 (2026-12-26)
+- Plug-ins: when the engine inside the app is an old one (it does not report the folders it scans), the Plugins tab now says so, with what to do. Before, it only said "the engine did not say". Installers older than 1.2.34 carry such an engine, so they ignore the folders you add and cannot see AU plug-ins.
+
 ## 1.2.34 (2026-12-26)
 
 ### Every plug-in editor is a window you can resize

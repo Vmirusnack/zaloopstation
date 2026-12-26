@@ -10852,7 +10852,9 @@ EB.plugAddFolder=async()=>{
 };
 EB.plugDelFolder=d=>{EB.plugPathsSet(EB.plugPaths().filter(x=>x!==d));EB.plugScan();toast('Folder removed. Scanning again…')};
 EB.plugWhereHtml=()=>{
-  const P=EB.plugs,mine=P.mine||[],w=(P.where||[]).filter(x=>!mine.some(m=>x.indexOf(': '+m)>0)),bad=P.failed||[];
+  const P=EB.plugs;
+  if(P.old)return '<div class="lnote" style="color:#ff8a6b"><b>The engine inside this app is old.</b> It only looks in the default VST3 folders, does not know AU and ignores the folders you add. Install the newest version of the app from the Releases page (the Windows or Mac installer), then press Scan.</div>';
+  const mine=P.mine||[],w=(P.where||[]).filter(x=>!mine.some(m=>x.indexOf(': '+m)>0)),bad=P.failed||[];
   return '<div class="lnote"><b>Looks in</b>'+(w.map(x=>'<div class="lpath" title="'+esc(x)+'">'+esc(x)+'</div>').join('')||' <span>(the engine did not say. Update it)</span>')+'</div>'
     +'<div class="lnote"><b>Your folders</b>'+(mine.map(d=>'<div class="lpath"><span title="'+esc(d)+'">'+esc(d)+'</span><button class="mini" data-a="delpf" data-f="'+esc(d)+'" title="Stop looking in this folder">✕</button></div>').join('')||' <span>none yet. Press Folder… above to add one</span>')+'</div>'
     +(bad.length?'<div class="lnote"><b>Could not be loaded ('+bad.length+')</b>'+bad.slice(0,12).map(x=>'<div class="lpath" title="'+esc(x)+'">'+esc(x)+'</div>').join('')+(bad.length>12?'<div class="lpath">…and '+(bad.length-12)+' more</div>':'')+'</div>':'');
@@ -11056,7 +11058,7 @@ EB.msg=m=>{
     if(S.playing&&S.tracks.some(t=>t.type==='ls'))EB.startPlay()}
   else if(m.t==='state'){EB.playing=!!m.playing;if(m.probe&&EB.probeKey){const l=EB.probeF32(m.probe.l),r=EB.probeF32(m.probe.r);if(l&&r)EB.pr={l,r,ip:+m.probe.ip||0,op:+m.probe.op||0,t:performance.now()}}EB.pkAt=performance.now();if(Array.isArray(m.buses))EB.bpk=m.buses.map(v=>+v||0);if(typeof m.ks==='number'&&m.ks>=0)LU.eng.push([performance.now(),m.ks]);if(m.cpu)EB.cpuIn(m.cpu);EB.mpk=[+(m.master&&m.master[0])||0,+(m.master&&m.master[1])||0];if(m.tracks){const tp={};m.tracks.forEach((v,i)=>{const id=EB.trkOrder[i];if(id!=null)tp[id]=+v||0});EB.tpk=tp}
     const p=m.master||[0,0];EB.peak=Math.max(p[0]||0,p[1]||0);EB.peakMax=Math.max(EB.peakMax||0,EB.peak);EB.paintMeter()}
-  else if(m.t==='plugins'){EB.plugs={list:(m.list||[]).filter(x=>x&&x.id),scanning:!!m.scanning,where:m.where||[],mine:m.mine||[],failed:m.failed||[]};EB.plugRefresh();try{renderAll()}catch(e){}}
+  else if(m.t==='plugins'){EB.plugs={list:(m.list||[]).filter(x=>x&&x.id),scanning:!!m.scanning,where:m.where||[],mine:m.mine||[],failed:m.failed||[],old:!Array.isArray(m.where)};EB.plugRefresh();try{renderAll()}catch(e){}}
   else if(m.t==='plugloaded'){EB.plugLoaded[m.key]={name:m.name,latency:m.latency|0,isolated:!!m.isolated};delete EB.plugErr[m.key];delete EB.plugCrash[m.key];if(EB.plugWant===m.key){EB.plugWant=null;EB.send({cmd:'plugeditor',key:m.key})}}
   else if(m.t==='plugerror'){EB.plugErr[m.key]=String(m.error||'error');if(EB.plugWant===m.key)EB.plugWant=null;try{toast('VST3: '+EB.plugErr[m.key])}catch(e){}}
   else if(m.t==='plugcrash'){delete EB.plugLoaded[m.key];EB.plugCrash[m.key]=true;const v=EB.plugFind(String(m.key||''));try{toast('VST3: '+((v&&v.name)||'a plug-in')+' crashed. The engine keeps playing. Press Reload plug-in')}catch(e){}EB.plugRefresh();try{renderAll()}catch(e){}}
