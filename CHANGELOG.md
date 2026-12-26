@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.38 (2026-12-26)
+- Plug-ins: counting what lies in the scanned folders (new in 1.2.37) now runs in the background, only a few levels deep and without opening plug-in bundles. A huge folder such as `/Library/Audio` could keep the engine busy for minutes, so it looked as if the engine did not run.
+- The Plugins tab says why the engine is not running (the reason the engine gave, if any), and starts the engine by itself when it is not running.
+
 ## 1.2.37 (2026-12-26)
 
 ### Plug-ins: finding out why none are found

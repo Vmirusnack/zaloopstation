@@ -159,7 +159,7 @@ public:
     void scan()
     {
         if (scanning.exchange (true)) return;
-        sendList();
+        sendList(); refreshInventory();
         if (sandbox.load()) { scanInHost(); return; }
         scanLocal();
     }
@@ -209,9 +209,45 @@ public:
             scanning = false; sendList();
         }).detach();
     }
+    // what lies in the scanned folders, by kind: counted in the background, a few levels deep, without opening plug-in bundles (a folder like /Library/Audio is huge)
+    void refreshInventory()
+    {
+        if (inventoryBusy.exchange (true)) return;
+        std::thread ([this]
+        {
+            juce::StringArray dirs;
+            for (int f = 0; f < fm.getNumFormats(); ++f) { auto fs = locationsFor (fm.getFormat (f)); for (int i = 0; i < fs.getNumPaths(); ++i) dirs.addIfNotAlreadyThere (fs[i].getFullPathName()); }
+           #if JUCE_MAC
+            dirs.addIfNotAlreadyThere ("/Library/Audio/Plug-Ins/Components"); dirs.addIfNotAlreadyThere ("/Library/Audio/Plug-Ins/VST");
+            dirs.addIfNotAlreadyThere (juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Audio/Plug-Ins/Components").getFullPathName());
+            dirs.addIfNotAlreadyThere (juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Audio/Plug-Ins/VST").getFullPathName());
+           #endif
+            juce::StringArray out;
+            for (const auto& d : dirs)
+            {
+                juce::File dir (d); if (! dir.isDirectory()) continue;
+                int c[4] = { 0, 0, 0, 0 }, budget = 4000; countPlugins (dir, 0, c, budget);
+                juce::String t = d + ": ";
+                t << c[0] << " VST3, " << c[1] << " AU, " << c[2] << " VST2 (not supported)"; if (c[3] > 0) t << ", " << c[3] << " CLAP/AAX (not supported)"; if (budget <= 0) t << " (only part of the folder was counted)";
+                out.add (t);
+            }
+            { std::lock_guard<std::mutex> lk (mtx); inventory = out; }
+            inventoryBusy = false; sendList();
+        }).detach();
+    }
+    static void countPlugins (const juce::File& dir, int depth, int* c, int& budget)
+    {
+        for (const auto& e : juce::RangedDirectoryIterator (dir, false, "*", juce::File::findFilesAndDirectories, juce::File::FollowSymlinks::no))
+        {
+            if (--budget <= 0) return;
+            auto f = e.getFile(); auto x = f.getFileExtension().toLowerCase();
+            if (x == ".vst3") ++c[0]; else if (x == ".component") ++c[1]; else if (x == ".vst" || x == ".dll") ++c[2]; else if (x == ".clap" || x == ".aaxplugin") ++c[3];
+            else if (e.isDirectory() && depth < 3) countPlugins (f, depth + 1, c, budget);
+        }
+    }
     void note (const juce::String& t) { std::lock_guard<std::mutex> lk (mtx); diag.add (t); }
     // the folders the user added for the scan (the default VST3 / Audio Unit folders are always scanned)
-    void setExtraPaths (const juce::StringArray& p) { { std::lock_guard<std::mutex> lk (mtx); extra = p; } sendList(); }
+    void setExtraPaths (const juce::StringArray& p) { { std::lock_guard<std::mutex> lk (mtx); extra = p; } sendList(); refreshInventory(); }
     juce::FileSearchPath locationsFor (juce::AudioPluginFormat* fmt)
     {
         juce::FileSearchPath w (fmt->getDefaultLocationsToSearch());
@@ -229,27 +265,9 @@ public:
         { std::lock_guard<std::mutex> lk (mtx); for (const auto& e : extra) mine.add (e); for (const auto& e : failed) bad.add (e); }
         juce::Array<juce::var> inv, dg;   // what really lies in those folders, by kind, and what the scan itself had to say
         {
-            juce::StringArray dirs;
-            for (int f = 0; f < fm.getNumFormats(); ++f) { auto fs = locationsFor (fm.getFormat (f)); for (int i = 0; i < fs.getNumPaths(); ++i) dirs.addIfNotAlreadyThere (fs[i].getFullPathName()); }
-           #if JUCE_MAC
-            dirs.addIfNotAlreadyThere ("/Library/Audio/Plug-Ins/Components"); dirs.addIfNotAlreadyThere ("/Library/Audio/Plug-Ins/VST");
-            dirs.addIfNotAlreadyThere (juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Audio/Plug-Ins/Components").getFullPathName());
-            dirs.addIfNotAlreadyThere (juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Audio/Plug-Ins/VST").getFullPathName());
-           #endif
-            for (const auto& d : dirs)
-            {
-                juce::File dir (d); if (! dir.isDirectory()) continue;
-                int v3 = 0, au = 0, v2 = 0, other = 0;
-                for (const auto& e : dir.findChildFiles (juce::File::findFilesAndDirectories, true, "*", juce::File::FollowSymlinks::no))
-                {
-                    auto x = e.getFileExtension().toLowerCase();
-                    if (x == ".vst3") ++v3; else if (x == ".component") ++au; else if (x == ".vst" || x == ".dll") ++v2; else if (x == ".clap" || x == ".aaxplugin") ++other;
-                    if (v3 + au + v2 + other > 4000) break;
-                }
-                juce::String t = d + ": ";
-                t << v3 << " VST3, " << au << " AU, " << v2 << " VST2 (not supported)"; if (other > 0) t << ", " << other << " CLAP/AAX (not supported)";
-                inv.add (t);
-            }
+            std::lock_guard<std::mutex> lk (mtx); for (const auto& e : inventory) inv.add (e);
+        }
+        {
             std::lock_guard<std::mutex> lk (mtx); for (const auto& e : diag) dg.add (e);
             dg.add (juce::String ("scan host: ") + (hostExe.existsAsFile() ? hostExe.getFullPathName() : juce::String ("missing, the scan runs inside the engine")));
         }
@@ -368,6 +386,6 @@ private:
     }
 
     Push push; juce::AudioPluginFormatManager fm; juce::File listFile; juce::StringArray extra, failed;
-    std::mutex mtx; juce::Array<juce::PluginDescription> descs; juce::StringArray diag; std::atomic<bool> hostFailed { false }; std::map<std::string, std::shared_ptr<Slot>> slots; std::atomic<bool> scanning { false }; std::atomic<bool> sandbox { false }; juce::File hostExe; int tick = 0;
+    std::mutex mtx; juce::Array<juce::PluginDescription> descs; juce::StringArray diag, inventory; std::atomic<bool> hostFailed { false }, inventoryBusy { false }; std::map<std::string, std::shared_ptr<Slot>> slots; std::atomic<bool> scanning { false }; std::atomic<bool> sandbox { false }; juce::File hostExe; int tick = 0;
 };
 }
