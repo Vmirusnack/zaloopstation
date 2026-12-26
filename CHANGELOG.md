@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.34 (2026-12-26)
+
+### Every plug-in editor is a window you can resize
+- **The 808 editor and Cosmix are no longer full screen.** They open as windows: drag the header to move them, drag an edge or a corner to change the size (the 808 editor keeps its proportions and scales its whole design; Cosmix re-flows its panels).
+- **The same for the other editors:** Pro EQ and the Compressor draw their graphs larger when you make the window larger; Wavetable, Kick Builder, Harmonic Distortion, Clipper, Imager, the effect window and the MIDI keyboard can be resized too.
+- Each window remembers its size and place. The 808 window no longer dims or blocks the rest of the app, so you can keep working in the arrangement while it is open.
+
 ## 1.2.33 (2026-12-25)
 
 ### Plug-ins: where they are found

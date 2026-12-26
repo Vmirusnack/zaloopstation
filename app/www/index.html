@@ -876,9 +876,9 @@ body[data-style=bitwig] ::-webkit-scrollbar-thumb{border-radius:0;border-width:1
 .wsty b{font-size:12px}.wsty small{color:var(--dim);line-height:1.35}
 .wsty .sp2{display:block;height:54px;border-radius:var(--r2);overflow:hidden;position:relative}
 /* ---- 808 editor window ---- */
-.e8ed{position:fixed;inset:0;z-index:9500;background:rgba(4,5,7,.82);display:none;overflow:auto;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.e8ed{position:fixed;inset:0;z-index:9500;display:none;pointer-events:none}
 .e8ed.on{display:block}
-.e8wrap{position:relative;margin:10px auto}
+.e8wrap{position:fixed;left:0;top:0;pointer-events:auto;border-radius:16px;box-shadow:0 30px 80px #000c,0 0 0 1px #000}
 .e8frame{position:absolute;left:0;top:0;width:1180px;height:770px;transform-origin:0 0;box-sizing:border-box;padding:14px 16px;border-radius:16px;border:1px solid #3b4048;background:radial-gradient(ellipse at 50% 0,#252932,#15171b 70%);box-shadow:0 30px 80px #000c,inset 0 1px 0 #ffffff12;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#c3c8d1;user-select:none;-webkit-user-select:none;touch-action:none}
 .e8frame *{box-sizing:border-box}
 .e8hd{display:flex;align-items:center;gap:18px;height:62px;padding:0 6px}
@@ -2687,7 +2687,7 @@ function buildEqWin(){
 function renderEqWin(){
   const t=eqTrack(),fx=eqFx();if(!t||!fx){closeEq();return}
   const p=fx.p;if(!p.bands)p.bands=[];
-  EQW.W=Math.min(860,window.innerWidth-60);EQW.H=Math.min(340,Math.max(220,window.innerHeight-330));
+  EQW.W=EQW.fw||Math.min(860,window.innerWidth-60);EQW.H=EQW.fh||Math.min(340,Math.max(220,window.innerHeight-330));
   EQW.el.innerHTML=`<div class="eqh" id="eqHead"><b>Pro EQ</b><span class="eqsub">${esc(t===MASTER?'Master':t.name)}</span><span class="sp"></span>
     <select class="sb" id="eqPre" aria-label="Presets" style="width:96px"><option value="">Presets…</option><option value="lowcut">Low cut</option><option value="vocal">Vocal</option><option value="bass">Bass boost</option><option value="air">Air</option><option value="reset">Reset</option></select>
     <label class="l">Analyzer <select class="sb" id="eqAn" style="width:66px"><option value="post"${(p.an||'post')==='post'?' selected':''}>Post</option><option value="pre"${p.an==='pre'?' selected':''}>Pre</option><option value="off"${p.an==='off'?' selected':''}>Off</option></select></label>
@@ -3073,7 +3073,7 @@ function closeComp(){if(CW.el)CW.el.hidden=true;cancelAnimationFrame(CW.raf);CW.
 function cwCommit(){const t=cwT(),fx=cwFx();if(t&&fx){fxUpdate(t,fx);changed()}}
 function renderCompWin(){
   const t=cwT(),fx=cwFx();if(!t||!fx){closeComp();return}
-  CW.W=Math.min(720,window.innerWidth-30);CW.H=window.innerWidth<560?170:210;const TRW=window.innerWidth<560?0:190;CW.HW=CW.W-24-TRW;
+  CW.W=CW.fw||Math.min(720,window.innerWidth-30);CW.H=CW.fh||(window.innerWidth<560?170:210);const TRW=window.innerWidth<560?0:190;CW.HW=CW.W-24-TRW;
   CW.el.style.width=(CW.W+0)+'px';
   CW.el.innerHTML=`<div class="cwh" id="cwHead"><b>Compressor</b><span class="eqsub">${esc(insName(t))}</span><span class="sp"></span>
     <select class="sb" id="cwPre" aria-label="Presets" style="width:112px"><option value="">Presets…</option>${Object.entries(COMP_PRE_NAMES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
@@ -5952,11 +5952,18 @@ function openE808(t){
   $e('e8init').onclick=()=>{const t=T8();pushUndo();t.e8=Object.assign({},E8_DEF);applyDrive(t);e8PaintAll();e8Head();changed()};
   $e('e8close').onclick=closeE808;ov.addEventListener('pointerdown',ev=>{if(ev.target===ov)closeE808();if(!ev.target.closest('.e8pre'))pl.hidden=true});
   E8UI.paint.push(e8Head);
-  e8Fit();e8PaintAll();E8UI.last=performance.now();cancelAnimationFrame(E8UI.raf);E8UI.raf=requestAnimationFrame(e8Loop);
+  e8Fit(true);e8PaintAll();E8UI.last=performance.now();cancelAnimationFrame(E8UI.raf);E8UI.raf=requestAnimationFrame(e8Loop);
   const t0=T8();try{initAudio();if(ac){buildChain(t0);applyDrive(t0)}}catch(x){}
 }
 const insShownAny=t=>{try{return insShown(t)}catch(x){return true}};
-function e8Fit(){const w=document.getElementById('e8wrap'),f=document.getElementById('e8frame');if(!w)return;const k=Math.max(.42,Math.min(1,(innerWidth-24)/1180,(innerHeight-24)/770));E8UI.k=k;w.style.width=1180*k+'px';w.style.height=770*k+'px';f.style.transform='scale('+k+')'}
+function e8Fit(first){const w=document.getElementById('e8wrap'),f=document.getElementById('e8frame');if(!w)return;
+  const mk=Math.min((innerWidth-8)/1180,(innerHeight-8)/770),sv=(winSaved()||{}).e8wrap;
+  if(first)E8UI.k=sv&&sv.w?sv.w/1180:Math.min(1,(innerWidth-24)/1180,(innerHeight-24)/770);
+  const k=Math.max(.3,Math.min(E8UI.k,mk,2.4));E8UI.k=k;const W=1180*k,H=770*k;
+  w.style.width=W+'px';w.style.height=H+'px';f.style.transform='scale('+k+')';
+  let l=parseFloat(w.style.left),t=parseFloat(w.style.top);
+  if(first||isNaN(l)){l=sv&&sv.w?sv.l:(innerWidth-W)/2;t=sv&&sv.w?sv.t:Math.max(6,(innerHeight-H)/2)}
+  w.style.left=Math.max(-W+120,Math.min(l,innerWidth-120))+'px';w.style.top=Math.max(0,Math.min(t,innerHeight-40))+'px'}
 function e8Loop(now){
   if(!E8UI.open)return;const dt=Math.min(.05,(now-E8UI.last)/1000);E8UI.last=now;const t=T8();
   if(t&&t.ch&&t.ch.an){try{const a=t.ch.an,b=E8UI.buf&&E8UI.buf.length===a.fftSize?E8UI.buf:(E8UI.buf=new Float32Array(a.fftSize));a.getFloatTimeDomainData(b);let m=0;for(let i=0;i<b.length;i++){const x=Math.abs(b[i]);if(x>m)m=x}E8UI.lv=Math.max(m,E8UI.lv*Math.pow(.02,dt))}catch(x){}}
@@ -12109,6 +12116,98 @@ function initBitwig(){
 }
 
 initBitwig();
+</script>
+<script>
+'use strict';
+/* ============ editor windows: every plug-in editor is a window that can be moved and resized ============
+   Drag an edge or a corner to change the size. The size and place are kept for the next time. */
+const WINS={
+  eqwin:{minW:440,minH:300,fluid:'eq'},cwin:{minW:420,minH:250,fluid:'cw'},fxwin:{minW:260,minH:140},
+  wtwin:{minW:520,minH:320},dswin:{minW:420,minH:260},kbwin:{minW:520,minH:320},cpwin:{minW:420,minH:260},imwin:{minW:420,minH:260},
+  midiwin:{minW:320,minH:140},
+  cxwin:{minW:580,minH:400,drag:'.cxhead',fluid:'cx'},
+  e8wrap:{minW:520,minH:340,aspect:1180/770,drag:'.e8hd',noDrag:'.e8pre,.e8mid,.e8x'}
+};
+const WIN_KEY='zls.win';
+const winSaved=()=>{try{return JSON.parse(localStorage.getItem(WIN_KEY)||'{}')||{}}catch(e){return{}}};
+function winStore(id,r){const o=winSaved();o[id]={l:Math.round(r.left),t:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height)};try{localStorage.setItem(WIN_KEY,JSON.stringify(o))}catch(e){}}
+const winPhone=()=>document.documentElement.classList.contains('phone')||innerWidth<=760;
+function winEl(id){const el=document.getElementById(id);if(!el||el.hidden||winPhone())return null;if(id==='e8wrap'&&!E8UI.open)return null;return el}
+function winPlace(el,l,t,w,h){const s=el.style;s.transform='none';s.inset='auto';s.right='auto';s.bottom='auto';s.maxWidth='none';s.maxHeight='none';s.left=l+'px';s.top=t+'px';s.width=w+'px';if(h!=null)s.height=h+'px'}
+/* the first time a window is moved or resized its natural place and size become explicit; the natural size is the base for the fluid ones */
+function winFree(el,id){
+  if(el._wf)return;el._wf=1;const r=el.getBoundingClientRect();
+  el._w0=r.width;el._h0=r.height;
+  if(id==='eqwin')el._b={W:EQW.W,H:EQW.H};else if(id==='cwin')el._b={W:CW.W,H:CW.H};
+  if(id!=='e8wrap')winPlace(el,r.left,r.top,r.width,r.height)
+}
+let winRaf=0;
+function winFit(id,el,w,h){
+  if(id==='e8wrap'){E8UI.k=w/1180;const f=document.getElementById('e8frame');if(f)f.style.transform='scale('+E8UI.k+')';return}
+  const cfg=WINS[id];if(!cfg||!cfg.fluid)return;
+  if(cfg.fluid==='eq'&&el._b){EQW.fw=Math.max(300,el._b.W+(w-el._w0));EQW.fh=Math.max(130,el._b.H+(h-el._h0))}
+  else if(cfg.fluid==='cw'&&el._b){CW.fw=Math.max(380,w);CW.fh=Math.max(120,el._b.H+(h-el._h0))}
+  cancelAnimationFrame(winRaf);winRaf=requestAnimationFrame(()=>{
+    try{if(cfg.fluid==='eq')renderEqWin();else if(cfg.fluid==='cw')renderCompWin();else if(cfg.fluid==='cx')CX.redraw.forEach(f=>f())}catch(e){}
+    if(cfg.fluid!=='cx'){el.style.height=h+'px';el.style.width=w+'px'}})
+}
+/* where is the pointer on a window's border? '' = not on it */
+function winDir(r,x,y){
+  if(x<r.left-6||x>r.right+6||y<r.top-6||y>r.bottom+6)return '';
+  const l=x-r.left,rr=r.right-x,t=y-r.top,b=r.bottom-y,eL=l<=4,eR=rr<=4,eT=t<=4,eB=b<=4,cL=l<=16,cR=rr<=16,cT=t<=16,cB=b<=16;
+  let d='';
+  if((eT&&(cL||cR))||(eB&&(cL||cR))||(eL&&(cT||cB))||(eR&&(cT||cB))){d=(cT&&(eT||eL||eR)?'n':cB&&(eB||eL||eR)?'s':'')+(cL&&(eL||eT||eB)?'w':cR&&(eR||eT||eB)?'e':'')}
+  else d=eT?'n':eB?'s':eL?'w':eR?'e':'';
+  return d;
+}
+const WIN_CUR={n:'ns-resize',s:'ns-resize',e:'ew-resize',w:'ew-resize',ne:'nesw-resize',sw:'nesw-resize',nw:'nwse-resize',se:'nwse-resize'};
+function winFind(x,y){for(const id in WINS){const el=winEl(id);if(!el)continue;const d=winDir(el.getBoundingClientRect(),x,y);if(d)return{id,el,d}}return null}
+function winResizeStart(e,id,el,dir){
+  const cfg=WINS[id];winFree(el,id);const r0=el.getBoundingClientRect(),x0=e.clientX,y0=e.clientY,asp=cfg.aspect,maxW=innerWidth-4,maxH=innerHeight-4;let last=r0;
+  const mv=ev=>{
+    const dx=ev.clientX-x0,dy=ev.clientY-y0;let w=r0.width,h=r0.height;
+    if(dir.includes('e'))w=r0.width+dx;else if(dir.includes('w'))w=r0.width-dx;
+    if(dir.includes('s'))h=r0.height+dy;else if(dir.includes('n'))h=r0.height-dy;
+    if(asp){const kw=w/r0.width,kh=h/r0.height,both=/[ew]/.test(dir)&&/[ns]/.test(dir),k=both?Math.max(kw,kh):/[ew]/.test(dir)?kw:kh;
+      w=Math.max(cfg.minW,Math.min(r0.width*k,maxW,maxH*asp));h=w/asp}
+    else{w=Math.max(cfg.minW,Math.min(w,maxW));h=Math.max(cfg.minH,Math.min(h,maxH))}
+    let l=dir.includes('w')?r0.right-w:r0.left,t=dir.includes('n')?r0.bottom-h:r0.top;
+    t=Math.max(0,t);
+    winPlace(el,l,t,w,h);last={left:l,top:t,width:w,height:h};winFit(id,el,w,h)};
+  const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);document.documentElement.style.cursor='';winStore(id,last)};
+  addEventListener('pointermove',mv);addEventListener('pointerup',up);addEventListener('pointercancel',up);
+}
+function winDragStart(e,id,el){
+  winFree(el,id);const r=el.getBoundingClientRect(),dx=e.clientX-r.left,dy=e.clientY-r.top;let last=r;
+  const mv=ev=>{const l=Math.max(-r.width+120,Math.min(ev.clientX-dx,innerWidth-120)),t=Math.max(0,Math.min(ev.clientY-dy,innerHeight-40));
+    el.style.left=l+'px';el.style.top=t+'px';el.style.transform='none';el.style.right='auto';el.style.bottom='auto';last={left:l,top:t,width:r.width,height:r.height}};
+  const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);winStore(id,last)};
+  addEventListener('pointermove',mv);addEventListener('pointerup',up);
+}
+let winCur='';
+document.addEventListener('pointerdown',e=>{
+  if(e.button!==0||winPhone())return;
+  const h=winFind(e.clientX,e.clientY);
+  if(h){e.preventDefault();e.stopPropagation();winResizeStart(e,h.id,h.el,h.d);return}
+  for(const id in WINS){const cfg=WINS[id];if(!cfg.drag)continue;const el=winEl(id);if(!el||!el.contains(e.target))continue;
+    const hd=e.target.closest(cfg.drag);if(!hd||!el.contains(hd))continue;
+    if(e.target.closest('button,select,input,textarea,canvas,a,label'+(cfg.noDrag?','+cfg.noDrag:'')))continue;
+    e.preventDefault();winDragStart(e,id,el);return}
+},true);
+document.addEventListener('pointermove',e=>{
+  if(e.buttons)return;const h=winPhone()?null:winFind(e.clientX,e.clientY),c=h?WIN_CUR[h.d]:'';
+  if(c!==winCur){winCur=c;document.documentElement.style.cursor=c}
+},true);
+/* a window that is shown again gets the size and place it had last time */
+function winRestore(id,el){
+  if(winPhone())return;const cfg=WINS[id],sv=winSaved()[id];
+  if(id==='cxwin'&&!(sv&&sv.w)){const w=Math.min(1200,innerWidth-40),h=Math.min(800,innerHeight-40);winFree(el,id);winPlace(el,(innerWidth-w)/2,Math.max(6,(innerHeight-h)/2),w,h);winFit(id,el,w,h);return}
+  if(!sv||!sv.w||id==='e8wrap')return;
+  winFree(el,id);const w=Math.max(cfg.minW,Math.min(sv.w,innerWidth-4)),h=Math.max(cfg.minH,Math.min(sv.h,innerHeight-4));
+  winPlace(el,Math.max(-w+120,Math.min(sv.l,innerWidth-120)),Math.max(0,Math.min(sv.t,innerHeight-40)),w,h);winFit(id,el,w,h);
+}
+new MutationObserver(ms=>{for(const m of ms){const el=m.target;if(el.id&&WINS[el.id]&&!el.hidden)setTimeout(()=>{if(!el.hidden)winRestore(el.id,el)},0)}}).observe(document.documentElement,{subtree:true,attributes:true,attributeFilter:['hidden']});
+addEventListener('resize',()=>{if(winPhone())return;for(const id in WINS){const el=winEl(id);if(!el||!el._wf||id==='e8wrap')continue;const r=el.getBoundingClientRect(),w=Math.min(r.width,innerWidth-4),h=Math.min(r.height,innerHeight-4);winPlace(el,Math.max(-w+120,Math.min(r.left,innerWidth-120)),Math.max(0,Math.min(r.top,innerHeight-40)),w,h)}});
 </script>
 <script>
 
