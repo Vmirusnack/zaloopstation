@@ -162,7 +162,29 @@ private:
         }
 
     private:
-        void send (const juce::var& v) { const auto s = juce::JSON::toString (v, true) + "\n"; client->write (s.toRawUTF8(), (int) s.getNumBytesAsUTF8()); }
+        // belt and braces: no raw control character or unknown escape can reach the app inside a message
+        static juce::String cleanJson (const juce::String& in)
+        {
+            juce::String out; out.preallocateBytes ((size_t) in.getNumBytesAsUTF8() + 16);
+            bool esc = false;
+            for (auto it = in.getCharPointer(); ! it.isEmpty();)
+            {
+                const auto c = it.getAndAdvance();
+                if (esc) { esc = false; if (c == '"' || c == '\\' || c == '/' || c == 'b' || c == 'f' || c == 'n' || c == 'r' || c == 't' || c == 'u') out << juce::String::charToString (c); else out << "u0020"; continue; }
+                if (c == '\\') { esc = true; out << "\\"; continue; }
+                out << juce::String::charToString (c < 32 ? (juce::juce_wchar) ' ' : c);
+            }
+            return out;
+        }
+        // a socket may take only part of a big message in one write (a plug-in list is hundreds of KB): write until all of it is gone, and never let two threads mix their lines
+        std::mutex sendMtx;
+        void send (const juce::var& v)
+        {
+            const auto s = cleanJson (juce::JSON::toString (v, true)) + "\n";
+            const char* p = s.toRawUTF8(); int left = (int) s.getNumBytesAsUTF8();
+            std::lock_guard<std::mutex> lk (sendMtx);
+            while (left > 0 && client != nullptr) { const int w = client->write (p, left); if (w <= 0) break; p += w; left -= w; }
+        }
 
         void handle (const juce::var& m)
         {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.41 (2026-12-27)
+- **Fixed: the plug-in list never arrived on a Mac.** A list of hundreds of plug-ins (every Audio Unit counts) is a message of about 300 KB, and the engine sent it with a single write that the system may cut short. The app then got half a message and threw it away, so the Plugins tab stayed on "Scanning…" with an empty list. The engine now keeps writing until the whole message is out, and two messages can no longer get mixed.
+- The app also no longer splits a character in two when a message arrives in several pieces.
+
 ## 1.2.40 (2026-12-26)
 - **Plug-ins in their own process finally start.** The plug-in host program refused to start because of an off-by-one in its start check (it waited for nine arguments but the engine sends eight), so it ended with exit code 1 before it loaded anything. This has been wrong since plug-in isolation arrived in 1.2.28, on Windows and Mac alike. Serum, Phase Plant and others should load now.
 - **Scanning shows its progress.** The plug-ins found so far appear in the list while the scan goes on, VST3 plug-ins are scanned before Audio Units (those are slow to check the first time), and a scan is only given up when it has not found anything new for four minutes. Before, the list stayed empty until the very end.

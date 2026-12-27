@@ -44,8 +44,9 @@ function connectEngine(tries) {
     sock.setNoDelay(true);
     sock.once('connect', () => {
       engineSock = sock; engineBuf = '';
+      const sockDec = new (require('string_decoder').StringDecoder)('utf8');   // a character split between two chunks stays whole
       sock.on('data', d => {
-        engineBuf += d.toString('utf8');
+        engineBuf += sockDec.write(d);
         let i; while ((i = engineBuf.indexOf('\n')) >= 0) { const line = engineBuf.slice(0, i); engineBuf = engineBuf.slice(i + 1); let m = null; try { m = JSON.parse(line); } catch (e) { toPage({ t: 'badline', len: line.length, head: line.slice(0, 120) }); } if (m) toPage(m); }
       });
       sock.on('close', () => { if (engineSock === sock) engineSock = null; toPage({ t: 'closed' }); });
