@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.42 (2026-12-27)
+- **Big plug-ins have time to load.** The app gave up on a plug-in after 6 seconds, but Kontakt 7 and similar plug-ins need much longer to start (even more while the engine is also scanning Audio Units). It now waits up to 60 seconds, the track panel says "Loading the plug-in…", and when it really fails the message says why the engine does not have the track.
+- The page is no longer redrawn for every progress message of the scan (it froze with 1,000+ plug-ins); it is redrawn at most every 2.5 seconds.
+
 ## 1.2.41 (2026-12-27)
 - **Fixed: the plug-in list never arrived on a Mac.** A list of hundreds of plug-ins (every Audio Unit counts) is a message of about 300 KB, and the engine sent it with a single write that the system may cut short. The app then got half a message and threw it away, so the Plugins tab stayed on "Scanning…" with an empty list. The engine now keeps writing until the whole message is out, and two messages can no longer get mixed.
 - The app also no longer splits a character in two when a message arrives in several pieces.
