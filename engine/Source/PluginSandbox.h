@@ -50,7 +50,7 @@ public:
                                  state.empty() ? juce::String ("-") : stateFile.getFullPathName(), juce::String (sr, 1), juce::String (block), inst ? "1" : "0" };
         if (! child.start (args, juce::ChildProcess::wantStdOut)) { err = "the plug-in host could not be started"; return false; }
         zeros.assign ((size_t) le::kShmBlock, 0.0f);
-        started = true; startThread();
+        startedAtMs = juce::Time::getMillisecondCounterHiRes(); started = true; startThread();
         return true;
     }
     void stop()
@@ -119,6 +119,16 @@ private:
             else if (ev.error) ev.error ("the plug-in host stopped before the plug-in was loaded (the plug-in may have crashed while loading)" + deathNote());
         }
     }
+public:
+    // for a host that is still loading: how long it has been and the last step it logged (a big plug-in is slow, a stuck one stops at one step)
+    bool warned = false; double startedAtMs = 0;
+    double ageSeconds() const { return (juce::Time::getMillisecondCounterHiRes() - startedAtMs) / 1000.0; }
+    std::string lastStep() const
+    {
+        auto lines = juce::StringArray::fromLines (shmFile.withFileExtension ("log").loadFileAsString()); lines.removeEmptyStrings();
+        return lines.size() > 0 ? lines[lines.size() - 1].toStdString() : std::string ("nothing yet");
+    }
+private:
     // what is known about why the host died: its exit code, the last step it logged, and (on a Mac) the newest crash report
     std::string deathNote()
     {

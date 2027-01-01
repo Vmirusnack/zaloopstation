@@ -392,6 +392,11 @@ private:
     void timerCallback() override   // the host processes see that the engine is alive; while an in-process plug-in window is open its state goes to the page now and then
     {
         { std::lock_guard<std::mutex> lk (mtx); for (auto& kv : slots) { if (kv.second->remote) kv.second->remote->beat(); } }
+        {   // a plug-in that takes long to start: say so once, with the step the host is at
+            std::vector<std::pair<std::string, std::string>> slow;
+            { std::lock_guard<std::mutex> lk (mtx); for (auto& kv : slots) { auto* r = kv.second->remote.get(); if (r != nullptr && ! r->isReady() && ! r->isDead() && ! r->warned && r->ageSeconds() > 30.0) { r->warned = true; slow.emplace_back (kv.first, r->lastStep()); } } }
+            for (auto& sw : slow) error (sw.first, "still loading after 30 s, the plug-in host is at: " + sw.second + " (a big plug-in such as Kontakt can take a minute; if it stays there the plug-in is stuck)");
+        }
         if (++tick % 3 != 0) return;
         std::vector<std::shared_ptr<Slot>> open; { std::lock_guard<std::mutex> lk (mtx); for (auto& kv : slots) if (kv.second->window) open.push_back (kv.second); }
         for (auto& s : open) pushState (*s);

@@ -10564,6 +10564,9 @@ bindRoll();bindSlicer();bind();bindExtras();renderAll();layoutBottom();loadSampl
         return t.name+' ('+EB.why(t)+')'});
       r.push(['Tracks kept in the page',stay.length?stay.join(' · '):'none']);
       r.push(['Tracks in the engine',S.tracks.filter(t=>EB.inProject(t)).map(t=>t.name+' ('+EB.instType(t)+')').join(' · ')||'none']);
+      try{const P=EB.plugs||{},keys=[];S.tracks.forEach(t=>{if(t.type==='vsti')keys.push(['i'+t.id,t.name,t.vs]);(t.fx||[]).forEach(f=>{if(f.type==='vst')keys.push(['f'+f.id,t.name+' fx',f.vs])})});
+        r.push(['Plug-ins','list '+((P.list||[]).length)+(P.scanning?' (scanning)':' (scan done)')+' · could not be loaded '+((P.failed||[]).length)+' · '+(keys.length?keys.map(k=>k[1]+' "'+((k[2]&&k[2].name)||'?')+'": '+(EB.plugLoaded[k[0]]?'loaded'+(EB.plugLoaded[k[0]].isolated?' (own process)':' (in the engine)'):EB.plugErr[k[0]]?'ERROR '+EB.plugErr[k[0]]:EB.plugCrash[k[0]]?'crashed':'not loaded')+(k[2]&&k[2].id&&!EB.plugById(k[2].id)?' · id not in the scanned list':'')).join(' · '):'no plug-in tracks')]);
+        if((P.diag||[]).length)r.push(['Plug-in scan notes',P.diag.slice(-6).join(' | ')])}catch(e){}
       r.push(['Engine traffic','sent '+Object.keys(EB.cnt||{}).map(k=>k+' ×'+EB.cnt[k]).join(', ')+' · loudest level heard '+((EB.peakMax||0)>1e-4?(20*Math.log10(EB.peakMax)).toFixed(1)+' dB':'silence')])}}catch(e){}
     r.push(['Voices','now '+voices.size+' · peak '+DG.peak+' · limit '+CAP+' · released by the limit '+DG.steals]);
     r.push(['Load (oscillators)','now '+wsum()+' · peak '+DG.wpeak+' · budget '+Math.round(bud)+' of '+BASE+' · unison ×'+LITE.u.toFixed(2)+' · lowered '+DG.gov+' times']);
@@ -11068,8 +11071,8 @@ EB.msg=m=>{
     const now=performance.now(),last=EB.plugDrawAt||0;
     if(!m.scanning||now-last>2500){EB.plugDrawAt=now;EB.plugRefresh();try{renderAll()}catch(e){}}
     else if(!EB.plugDrawTm){EB.plugDrawTm=setTimeout(()=>{EB.plugDrawTm=0;EB.plugDrawAt=performance.now();EB.plugRefresh();try{renderAll()}catch(e){}},2600-(now-last))}}
-  else if(m.t==='plugloaded'){EB.plugLoaded[m.key]={name:m.name,latency:m.latency|0,isolated:!!m.isolated};delete EB.plugErr[m.key];delete EB.plugCrash[m.key];if(EB.plugAsk)delete EB.plugAsk[m.key];if(EB.plugWant===m.key){EB.plugWant=null;EB.send({cmd:'plugeditor',key:m.key})}try{renderAll()}catch(e){}}
-  else if(m.t==='plugerror'){EB.plugErr[m.key]=String(m.error||'error');if(EB.plugAsk)delete EB.plugAsk[m.key];if(EB.plugWant===m.key)EB.plugWant=null;try{toast('VST3: '+EB.plugErr[m.key])}catch(e){}try{renderAll()}catch(e){}}
+  else if(m.t==='plugloaded'){EB.plugLoaded[m.key]={name:m.name,latency:m.latency|0,isolated:!!m.isolated};delete EB.plugErr[m.key];delete EB.plugCrash[m.key];const asked=EB.plugAsk&&EB.plugAsk[m.key]&&Date.now()-EB.plugAsk[m.key]<240000;if(EB.plugAsk)delete EB.plugAsk[m.key];if(EB.plugWant===m.key||asked){EB.plugWant=null;EB.send({cmd:'plugeditor',key:m.key})}try{renderAll()}catch(e){}}
+  else if(m.t==='plugerror'){EB.plugErr[m.key]=String(m.error||'error');if(EB.plugWant===m.key)EB.plugWant=null;try{toast('VST3: '+EB.plugErr[m.key])}catch(e){}try{renderAll()}catch(e){}}
   else if(m.t==='plugcrash'){delete EB.plugLoaded[m.key];EB.plugCrash[m.key]=true;const v=EB.plugFind(String(m.key||''));try{toast('VST3: '+((v&&v.name)||'a plug-in')+' crashed. The engine keeps playing. Press Reload plug-in')}catch(e){}EB.plugRefresh();try{renderAll()}catch(e){}}
   else if(m.t==='plugstate'){const v=EB.plugFind(String(m.key||''));if(v&&typeof m.state==='string'&&v.state!==m.state){v.state=m.state;changed()}}
   else if(m.t==='unsupported'){const k=(m.effects||[]).join(', ');if(k!==EB.warned){EB.warned=k;try{toast('Native engine skips effects it does not have yet: '+k)}catch(e){}}}

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.43 (2027-01-01)
+- **The sound report now says what happened to each plug-in:** loaded (in its own process or in the engine), the engine's error, crashed, or not loaded, plus the scan notes. Before, it only said that the track was in the engine.
+- **A plug-in that is slow to start is no longer silent.** After 30 seconds the engine tells the app which step the plug-in host is at. When the plug-in does load later, its window now opens by itself.
+
 ## 1.2.42 (2026-12-27)
 - **Big plug-ins have time to load.** The app gave up on a plug-in after 6 seconds, but Kontakt 7 and similar plug-ins need much longer to start (even more while the engine is also scanning Audio Units). It now waits up to 60 seconds, the track panel says "Loading the plug-in…", and when it really fails the message says why the engine does not have the track.
 - The page is no longer redrawn for every progress message of the scan (it froze with 1,000+ plug-ins); it is redrawn at most every 2.5 seconds.
